@@ -24,6 +24,8 @@ The app reads one small file from pmosh's website, which says where problem repo
 
 A problem report leaves the phone only when you tap **Send**, whether you wrote it in Settings › Report a problem or a program in a tab drafted it. It carries what you or the program in the tab wrote in it, pmosh's version and build, the device model (such as `iPhone16,1`), the iOS version, the kind of connection (`ssh`) with its round-trip time and number of reconnects when the app has them, the kind of network the device is on (Wi-Fi, the cellular generation such as LTE or 5G, wired, VPN or offline, and whether iOS marks it metered or low-data), and, if you leave the option on, the last 24,000 characters of pmosh's own log: its lines on connects, sizes and timings, some of which name your server's address and a tab's session.
 
+The report goes over HTTPS to the developer's intake, where it is kept as a file: the report's text and fields, the time it arrived, and the User-Agent line of the program that sent it. The intake uses the internet address a report comes from to limit how many reports one address can send in an hour, and since 2026-12-13 it does not keep that address. Reports are not published.
+
 ## Your own iCloud, with the optional account
 
 If you sign in with Apple, your host, port, username, tmux session name, key rows, settings and the fingerprints of your server keys are kept in iCloud key-value storage, and your SSH private key in iCloud Keychain. This is your own iCloud account; the developer cannot read it. Every feature works without the account.
