@@ -8,7 +8,7 @@
     {
       "name": "pmosh",
       "source": "./",
-      "description": "Rings the tmux pane's bell when Claude Code ends a turn or waits for you; /pmosh:show puts a picture, a video or a sound inside a reply."
+      "description": "Rings the tmux pane's bell when Claude Code ends a turn or waits for you, and can send an alert to your phone from your own server; /pmosh:show puts a picture, a video or a sound inside a reply."
     }
   ]
 }

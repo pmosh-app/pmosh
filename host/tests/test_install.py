@@ -1,6 +1,6 @@
 """host/install.py: python3 -m pytest host/tests/test_install.py
 
-It installs show and show-in-reply into a scratch folder, from the checkout and from a web copy served here on
+It installs show, show-in-reply and pmosh-alert into a scratch folder, from the checkout and from a web copy served here on
 127.0.0.1 (the way the one-line install fetches them from GitHub), refuses to replace a file of another program,
 and removes only its own files.
 """
@@ -32,12 +32,14 @@ def test_install_from_the_checkout_and_remove(tmp_path):
     d = tmp_path / "bin"
     rc, out, err = run(["--dir", str(d)])
     assert rc == 0, out + err
-    for command, name in (("show", "pmosh-show"), ("show-in-reply", "pmosh-show-in-reply")):
+    for command, name in (("show", "pmosh-show"), ("show-in-reply", "pmosh-show-in-reply"),
+                          ("pmosh-alert", "pmosh-alert")):
         p = d / command
         assert same(p, os.path.join(HOST, name)) and os.access(p, os.X_OK)
     assert "is not on your PATH" in out
     rc, out, err = run(["--dir", str(d), "--remove"])
     assert rc == 0 and not os.path.exists(d / "show") and not os.path.exists(d / "show-in-reply"), out + err
+    assert not os.path.exists(d / "pmosh-alert"), out + err
 
 
 def test_a_file_of_another_program_is_left_alone(tmp_path):
@@ -68,6 +70,7 @@ def test_the_one_line_install_from_a_web_copy(tmp_path):
         assert rc == 0, out + err
         assert same(d / "show", os.path.join(HOST, "pmosh-show"))
         assert same(d / "show-in-reply", os.path.join(HOST, "pmosh-show-in-reply"))
+        assert same(d / "pmosh-alert", os.path.join(HOST, "pmosh-alert"))
         assert "is not on your PATH" not in out
     finally:
         server.shutdown()

@@ -7,7 +7,8 @@
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/hooks/bell.sh"
+              "${CLAUDE_PLUGIN_ROOT}/hooks/bell.sh",
+              "finished"
             ]
           }
         ]
@@ -20,7 +21,8 @@
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/hooks/bell.sh"
+              "${CLAUDE_PLUGIN_ROOT}/hooks/bell.sh",
+              "permission"
             ]
           }
         ]
@@ -28,13 +30,27 @@
     ],
     "Notification": [
       {
-        "matcher": "idle_prompt|elicitation_dialog|elicitation_url_dialog",
+        "matcher": "idle_prompt",
         "hooks": [
           {
             "type": "command",
             "command": "sh",
             "args": [
-              "${CLAUDE_PLUGIN_ROOT}/hooks/bell.sh"
+              "${CLAUDE_PLUGIN_ROOT}/hooks/bell.sh",
+              "finished"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "elicitation_dialog|elicitation_url_dialog",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/bell.sh",
+              "waits"
             ]
           }
         ]

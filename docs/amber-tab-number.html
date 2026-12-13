@@ -20,7 +20,7 @@
 <li><strong>A program-status escape:</strong> OSC 7501 leaving the <code>working</code> state for a state other than <code>clear</code>, after at least one second.</li>
 </ol>
 <p>While pmosh is in the background or its connection is gone, tmux keeps a bell for it: pmosh adds an entry to each session's <code>alert-bell</code> hook that stores the time in the session option <code>@pmosh_wants</code>, and reads it back when it attaches again. A bell that rang while you were away marks the tab when you come back.</p>
-<p>pmosh shows no alert while the phone is locked, and it sends no push notifications.</p>
+<p>pmosh shows no alert while the phone is locked, and it sends no push notifications. <code>pmosh-alert</code>, a program for your server in this repository, sends one from the server instead: <a href="alerts-on-the-lock-screen.html">Alerts on the lock screen</a>.</p>
 <h2>Why the plugin</h2>
 <p>In a test of Claude Code 2.1.260 under tmux on 2026-12-13, with its notification settings at their defaults, Claude Code wrote no terminal bell at the end of a turn, at a permission prompt, or in the 75 seconds after a turn, so pmosh had only the 2-second and 3-second rule to go by. That rule marks a tab 3 seconds after Claude Code stops printing, and a turn with less than 2 seconds of output is not marked by it.</p>
 <p>The plugin rings the bell on these events of Claude Code, so the mark comes when the bell arrives:</p>

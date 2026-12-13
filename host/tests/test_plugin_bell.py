@@ -29,38 +29,48 @@ INPUTS = {
 }
 
 
-def hook(event, tmux):
+KIND = {"Stop": "finished", "PermissionRequest": "permission", "Notification": "finished"}
+
+
+def hook(event, tmux, tmp_path):
     env = dict(os.environ)
     env.pop("TMUX", None)
+    # pmosh-alert's folder: one of the test's own with no alert.conf in it, so the hook starts nothing
+    env["PMOSH_ALERT_DIR"] = str(tmp_path / "no-alert-conf")
     if tmux:
         env["TMUX"] = "/tmp/tmux-1000/default,1234,0"
-    r = subprocess.run(["sh", BELL], input=json.dumps(INPUTS[event]).encode(), stdout=subprocess.PIPE,
+    r = subprocess.run(["sh", BELL, KIND[event]], input=json.dumps(INPUTS[event]).encode(), stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE, env=env, timeout=10)
     return r.returncode, r.stdout.decode(), r.stderr.decode()
 
 
 @pytest.mark.parametrize("event", sorted(INPUTS))
-def test_inside_tmux_it_asks_claude_code_for_a_bare_bel(event):
-    rc, out, err = hook(event, tmux=True)
+def test_inside_tmux_it_asks_claude_code_for_a_bare_bel(event, tmp_path):
+    rc, out, err = hook(event, tmux=True, tmp_path=tmp_path)
     assert rc == 0 and err == ""
     assert out.endswith("\n") and out.count("\n") == 1
     assert json.loads(out) == {"terminalSequence": "\x07"}
 
 
 @pytest.mark.parametrize("event", sorted(INPUTS))
-def test_outside_tmux_it_prints_nothing(event):
-    assert hook(event, tmux=False) == (0, "", "")
+def test_outside_tmux_it_prints_nothing(event, tmp_path):
+    assert hook(event, tmux=False, tmp_path=tmp_path) == (0, "", "")
 
 
 def test_the_hook_file_names_the_events_and_the_script():
     with open(os.path.join(ROOT, "hooks", "hooks.json")) as f:
         hooks = json.load(f)["hooks"]
     assert sorted(hooks) == ["Notification", "PermissionRequest", "Stop"]
-    assert hooks["Notification"][0]["matcher"] == "idle_prompt|elicitation_dialog|elicitation_url_dialog"
-    for event, groups in hooks.items():
-        for group in groups:
+    # each group: its matcher (none for Stop and PermissionRequest) and the kind bell.sh hands to pmosh-alert
+    groups = [(event, g.get("matcher"), [h["args"][1] for h in g["hooks"]]) for event, gs in hooks.items() for g in gs]
+    assert groups == [("Stop", None, ["finished"]), ("PermissionRequest", None, ["permission"]),
+                      ("Notification", "idle_prompt", ["finished"]),
+                      ("Notification", "elicitation_dialog|elicitation_url_dialog", ["waits"])]
+    for event, gs in hooks.items():
+        for group in gs:
             for h in group["hooks"]:
-                assert h == {"type": "command", "command": "sh", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/bell.sh"]}
+                assert h == {"type": "command", "command": "sh",
+                             "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/bell.sh", h["args"][1]]}
     for name in ("plugin.json", "marketplace.json"):
         with open(os.path.join(ROOT, ".claude-plugin", name)) as f:
             assert json.load(f)["name"] == "pmosh"

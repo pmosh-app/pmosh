@@ -13,7 +13,7 @@ The app reads each tab's output, and these mark it:
 
 While pmosh is in the background or its connection is gone, tmux keeps a bell for it: pmosh adds an entry to each session's `alert-bell` hook that stores the time in the session option `@pmosh_wants`, and reads it back when it attaches again. A bell that rang while you were away marks the tab when you come back.
 
-pmosh shows no alert while the phone is locked, and it sends no push notifications.
+pmosh shows no alert while the phone is locked, and it sends no push notifications. `pmosh-alert`, a program for your server in this repository, sends one from the server instead: [Alerts on the lock screen](alerts-on-the-lock-screen.md).
 
 ## Why the plugin
 

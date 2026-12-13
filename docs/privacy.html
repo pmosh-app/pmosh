@@ -35,7 +35,8 @@
 <h2>The programs and the plugin in this repository</h2>
 <ul>
 <li><code>show</code> and <code>show-in-reply</code> write files under <code>~/.pmosh/outbox</code> on your server and a short escape to the pane's terminal; the app fetches the files over its own SSH connection. They send nothing to any other place, except that <code>show</code> fetches a picture from a web address (<code>http://</code> or <code>https://</code>) when you give it one.</li>
-<li>The plugin's hook prints one line of JSON for Claude Code and sends nothing.</li>
+<li>The plugin's hook prints one line of JSON for Claude Code. Once <code>pmosh-alert</code> is set up (it reads <code>~/.pmosh/alert.conf</code>), the hook also starts that program.</li>
+<li><code>pmosh-alert</code> sends, at an event and only when you have set it up, a title with your server's short host name and one line with the tmux session's name and the kind of event, to the notification service you picked (ntfy, Pushover, or a command of your own). It sends nothing of the terminal's content, and nothing to the developer. See <a href="alerts-on-the-lock-screen.html">Alerts on the lock screen</a>.</li>
 </ul>
 </main>
 <footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>

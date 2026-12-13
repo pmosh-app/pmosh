@@ -1,8 +1,8 @@
 {
   "name": "pmosh",
   "displayName": "pmosh",
-  "version": "1.0.0",
-  "description": "For Claude Code in tmux, read in the pmosh app on an iPhone or iPad: rings the tmux pane's bell when Claude Code ends a turn or waits for you, and /pmosh:show puts a picture, a video or a sound inside a reply.",
+  "version": "1.1.0",
+  "description": "For Claude Code in tmux, read in the pmosh app on an iPhone or iPad: rings the tmux pane's bell when Claude Code ends a turn or waits for you, starts pmosh-alert (an alert to your phone through ntfy, Pushover or a command of your own) once you have set it up, and /pmosh:show puts a picture, a video or a sound inside a reply.",
   "author": {
     "name": "the pmosh authors"
   },

@@ -38,7 +38,7 @@
 <p>When Claude Code in another tab has printed for 2 seconds or more and then stops for 3, that tab's number turns amber. In a test of Claude Code 2.1.260 under tmux on 2026-12-13, Claude Code with its notification settings at their defaults wrote no terminal bell at the end of a turn, at a permission prompt, or in the 75 seconds after a turn, so pmosh had only that rule to go by. With the plugin, the same test gave one bell at the end of each turn, one when the permission prompt came up, and one 60 seconds after a turn when nothing had been typed, and the number turns amber when the bell arrives. In a Claude Code session:</p>
 <pre><code>/plugin install pmosh --marketplace pmosh-app/pmosh
 </code></pre>
-<p><a href="amber-tab-number.html">The amber tab number</a> has the details. pmosh shows no alert while the phone is locked.</p>
+<p><a href="amber-tab-number.html">The amber tab number</a> has the details. pmosh shows no alert while the phone is locked; <a href="alerts-on-the-lock-screen.html">Alerts on the lock screen</a> describes how your server can send one.</p>
 <h2>5. Pictures from Claude Code</h2>
 <p>With the plugin on, <code>/pmosh:show FILE</code> asks Claude Code to put a picture, a video or a sound inside its reply. Claude Code can also run <code>show FILE</code> with its Bash tool; pmosh then draws the picture under the line that <code>show</code> prints, or on a card over the tab when that line is not in the pane. <a href="https://github.com/pmosh-app/pmosh/blob/main/host/README.md">host/README.md</a> describes both programs.</p>
 <p>pmosh is not made by, endorsed by or partnered with Anthropic. Claude Code is a product of Anthropic.</p>

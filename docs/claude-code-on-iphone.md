@@ -35,7 +35,7 @@ When Claude Code in another tab has printed for 2 seconds or more and then stops
 /plugin install pmosh --marketplace pmosh-app/pmosh
 ```
 
-[The amber tab number](amber-tab-number.md) has the details. pmosh shows no alert while the phone is locked.
+[The amber tab number](amber-tab-number.md) has the details. pmosh shows no alert while the phone is locked; [Alerts on the lock screen](alerts-on-the-lock-screen.md) describes how your server can send one.
 
 ## 5. Pictures from Claude Code
 

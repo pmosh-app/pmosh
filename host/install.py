@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install pmosh's programs for your server, for one user: `show` and `show-in-reply` in ~/.local/bin.
+"""Install pmosh's programs for your server, for one user: `show`, `show-in-reply` and `pmosh-alert` in ~/.local/bin.
 
     python3 host/install.py              from a copy of this repository
     python3 host/install.py --remove     take them off again
@@ -7,9 +7,9 @@
                                          straight from GitHub, with nothing but python3
 
     --dir DIR    put them in DIR instead of ~/.local/bin
-    --force      replace a file named show or show-in-reply there that is not one of these programs
+    --force      replace a file named show, show-in-reply or pmosh-alert there that is not one of these programs
 
-It writes the two files and nothing else: no root, no service, no change to any other file. A file of the same name
+It writes the three files and nothing else: no root, no service, no change to any other file. A file of the same name
 that is not one of these programs is left as it is unless --force is given. When the folder is not on your PATH it
 says so. To run it from GitHub with an option, put the option after the quoted line, for example ... read())' --remove
 """
@@ -18,8 +18,9 @@ import sys
 import urllib.request
 
 RAW = os.environ.get("PMOSH_RAW") or "https://raw.githubusercontent.com/pmosh-app/pmosh/main/host/"
-PROGRAMS = {"show": "pmosh-show", "show-in-reply": "pmosh-show-in-reply"}
-MARKS = {"show": "pmosh-show -- show a picture", "show-in-reply": "show-in-reply -- put pictures INSIDE the reply"}
+PROGRAMS = {"show": "pmosh-show", "show-in-reply": "pmosh-show-in-reply", "pmosh-alert": "pmosh-alert"}
+MARKS = {"show": "pmosh-show -- show a picture", "show-in-reply": "show-in-reply -- put pictures INSIDE the reply",
+         "pmosh-alert": "pmosh-alert -- an alert on your phone"}
 
 
 def source(name):
@@ -94,6 +95,7 @@ def main(argv):
     if not on_path:
         print("%s is not on your PATH; add it, for example with: export PATH=\"%s:$PATH\"" % (folder, folder))
     print("Try it in a pmosh tab: show some-picture.png")
+    print("For an alert on your phone when an agent needs you: pmosh-alert --setup ntfy")
     return 0
 
 

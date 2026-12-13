@@ -35,4 +35,5 @@ pmosh Pro is bought through the App Store, so Apple handles the payment. Handing
 ## The programs and the plugin in this repository
 
 - `show` and `show-in-reply` write files under `~/.pmosh/outbox` on your server and a short escape to the pane's terminal; the app fetches the files over its own SSH connection. They send nothing to any other place, except that `show` fetches a picture from a web address (`http://` or `https://`) when you give it one.
-- The plugin's hook prints one line of JSON for Claude Code and sends nothing.
+- The plugin's hook prints one line of JSON for Claude Code. Once `pmosh-alert` is set up (it reads `~/.pmosh/alert.conf`), the hook also starts that program.
+- `pmosh-alert` sends, at an event and only when you have set it up, a title with your server's short host name and one line with the tmux session's name and the kind of event, to the notification service you picked (ntfy, Pushover, or a command of your own). It sends nothing of the terminal's content, and nothing to the developer. See [Alerts on the lock screen](alerts-on-the-lock-screen.md).

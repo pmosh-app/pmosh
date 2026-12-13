@@ -1,0 +1,631 @@
+#!/usr/bin/env python3
+"""
+pmosh-alert -- an alert on your phone when the agent in a pmosh tab needs you, sent from this server.
+
+    pmosh-alert --setup ntfy [TOPIC [SERVER]]      through ntfy: https://ntfy.sh unless you name your own server;
+                                                   with no TOPIC it makes a random one of 128 bits
+    pmosh-alert --setup pushover USER_KEY APP_TOKEN
+    pmosh-alert --setup command 'COMMAND LINE'     a command of your own (see "How it sends")
+    pmosh-alert --test                             one alert now, whatever the rule below says
+    pmosh-alert --off                              no alerts until --on
+    pmosh-alert --on
+    pmosh-alert --event finished|permission|waits  what an agent's hook runs (the pmosh plugin for Claude Code runs
+                                                   it for you); "finished its turn", "asks for permission",
+                                                   "waits for your answer"
+    pmosh-alert "your own line"                    the same, with a line of your own in place of the kind
+
+pmosh marks a tab's number amber while the app is open. This program is for the time it is not: run inside a tmux
+pane at an event, it sends one short alert through a notification service you pick. Nothing goes to the makers of
+pmosh, and the app is not involved.
+
+When it sends. At an event it sends only if nobody is at the terminal: no client is attached to the pane's tmux
+server, or tmux's last activity of every client of that server is at least 60 seconds old (`idle-seconds`). For a
+client in a terminal tmux sets that time when a key is typed into it. For a client in control mode, which is how
+pmosh attaches, tmux keeps the time the client attached and does not change it when keys arrive through it
+(measured on tmux 3.4), so this rule cannot see what you type in pmosh. Not more than one alert for one tmux
+session in 120 seconds (`repeat-seconds`), unless the kind changed. `--test` skips both.
+
+What it sends. A title "pmosh · <this server's short host name>" and one line "<tmux session name>: <kind>" (or
+"<tmux session name>: <your own line>"). Nothing of the terminal's content, no path, no prompt text.
+
+How it sends, set once in ~/.pmosh/alert.conf (mode 600, written by --setup), one of:
+    ntfy TOPIC [SERVER]           a POST of the line to SERVER/TOPIC (SERVER: https://ntfy.sh unless named), with
+                                  the title in the Title header
+    pushover USER_KEY APP_TOKEN   a POST to https://api.pushover.net/1/messages.json (token, user, title, message)
+    command COMMAND LINE          run with /bin/sh -c; it gets PMOSH_ALERT_TITLE, PMOSH_ALERT_BODY,
+                                  PMOSH_ALERT_SESSION and PMOSH_ALERT_KIND in its environment; exit status 0 = sent
+The file may also hold the lines `idle-seconds N`, `repeat-seconds M` and `off` (written by --off).
+
+It never fails its caller: the send has 5 seconds at most, the exit status is always 0, and each send or failure
+is one line in ~/.pmosh/alert.log (the time, the session, the kind, sent or why not; never the topic or a key).
+With no alert.conf, --event and a line of your own do nothing and print nothing. The time of the last alert of each
+session is kept in ~/.pmosh/alert-state.json. PMOSH_ALERT_DIR names another folder for these three files, and
+PMOSH_ALERT_PUSHOVER_URL another address for Pushover (both are for tests).
+
+The App Store version of pmosh registers no address that an alert could open, so the alerts carry none.
+"""
+import base64
+import errno
+import json
+import os
+import re
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+try:
+    import fcntl
+except ImportError:  # not a Linux or macOS server: the limit works without its lock
+    fcntl = None
+
+VERSION = 1
+KINDS = {"finished": "finished its turn", "permission": "asks for permission", "waits": "waits for your answer"}
+NTFY_SERVER = "https://ntfy.sh"
+PUSHOVER_URL = "https://api.pushover.net/1/messages.json"
+IDLE_SECONDS = 60
+REPEAT_SECONDS = 120
+SEND_SECONDS = 5
+LINE_CHARS = 200        # a line of your own, at most
+SESSION_CHARS = 64
+LOG_BYTES = 256 * 1024  # past this the log keeps its newest half
+STATE_DAYS = 2          # a session's entry older than this is dropped
+TOPIC = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+KEY = re.compile(r"^[A-Za-z0-9]{1,64}$")
+SERVER = re.compile(r"^https?://[^\s/?#]+(/[^\s?#]*)?$")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+WAYS = ("ntfy", "pushover", "command")
+
+
+def folder():
+    return os.environ.get("PMOSH_ALERT_DIR") or os.path.join(os.path.expanduser("~"), ".pmosh")
+
+
+def path(name):
+    return os.path.join(folder(), name)
+
+
+def stamp(t=None):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+
+
+def clean(text, limit):
+    """One line, no control characters, at most `limit` characters."""
+    return CONTROL.sub(" ", str(text)).strip()[:limit]
+
+
+# ---------------------------------------------------------------------------------------------
+# The configuration file.
+
+class Conf:
+    def __init__(self):
+        self.way = None          # ("ntfy", topic, server) | ("pushover", user, token) | ("command", line)
+        self.idle = IDLE_SECONDS
+        self.repeat = REPEAT_SECONDS
+        self.off = False
+        self.problem = ""
+        self.extra = []          # the idle-seconds and repeat-seconds lines, kept by --setup
+
+    def hidden(self):
+        """What the log never holds: the topic, the key and the token, the command line."""
+        if not self.way:
+            return []
+        if self.way[0] == "ntfy":
+            return [self.way[1]]
+        if self.way[0] == "pushover":
+            return [self.way[1], self.way[2]]
+        return [self.way[1]]
+
+
+def parse_way(words, rest):
+    """A way-to-send line, split; ("ntfy", topic, server) etc., or a string saying what is wrong."""
+    kind = words[0]
+    if kind == "ntfy":
+        if len(words) not in (2, 3):
+            return "a ntfy line is: ntfy TOPIC [SERVER]"
+        topic = words[1]
+        server = words[2] if len(words) == 3 else NTFY_SERVER
+        if not TOPIC.match(topic):
+            return "a ntfy topic is 1 to 64 letters, digits, - or _"
+        if not SERVER.match(server):
+            return "a ntfy server is an address that starts with https:// or http://"
+        return ("ntfy", topic, server.rstrip("/"))
+    if kind == "pushover":
+        if len(words) != 3:
+            return "a pushover line is: pushover USER_KEY APP_TOKEN"
+        if not (KEY.match(words[1]) and KEY.match(words[2])):
+            return "a Pushover user key and app token are letters and digits"
+        return ("pushover", words[1], words[2])
+    if kind == "command":
+        if not rest:
+            return "a command line is: command COMMAND LINE"
+        return ("command", rest)
+    return "not one of ntfy, pushover, command"
+
+
+def read_conf():
+    """The file as a Conf, or None when there is no file."""
+    try:
+        with open(path("alert.conf"), encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        c = Conf()
+        c.problem = "alert.conf could not be read (%s)" % (e.strerror or e.__class__.__name__)
+        return c
+    c = Conf()
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        words = line.split()
+        rest = line[len(words[0]):].strip()
+        if words[0] in WAYS:
+            way = parse_way(words, rest)
+            if isinstance(way, str):
+                c.problem = c.problem or "alert.conf line %d: %s" % (n, way)
+            elif c.way:
+                c.problem = c.problem or "alert.conf line %d: a second way to send" % n
+            else:
+                c.way = way
+        elif words[0] in ("idle-seconds", "repeat-seconds") and len(words) == 2 and words[1].isdigit():
+            if words[0] == "idle-seconds":
+                c.idle = int(words[1])
+            else:
+                c.repeat = int(words[1])
+            c.extra.append(line)
+        elif words == ["off"]:
+            c.off = True
+        else:
+            c.problem = c.problem or "alert.conf line %d is not understood" % n
+    if not c.way and not c.problem:
+        c.problem = "alert.conf names no way to send (pmosh-alert --setup)"
+    return c
+
+
+def write_conf(lines):
+    """alert.conf, mode 600 from its first byte, swapped in whole."""
+    os.makedirs(folder(), mode=0o700, exist_ok=True)
+    final = path("alert.conf")
+    tmp = "%s.tmp-%d" % (final, os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, ("\n".join(lines) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.replace(tmp, final)
+    return final
+
+
+def conf_header():
+    return ["# pmosh-alert: where the alerts go. Written by pmosh-alert --setup on %s." % stamp(),
+            "# One way to send: ntfy TOPIC [SERVER] | pushover USER_KEY APP_TOKEN | command COMMAND LINE.",
+            "# Also allowed: idle-seconds N (default %d), repeat-seconds M (default %d), off."
+            % (IDLE_SECONDS, REPEAT_SECONDS)]
+
+
+# ---------------------------------------------------------------------------------------------
+# The log and the time of each session's last alert.
+
+def log(session, kind, outcome, secret_words=()):
+    text = "%s | %s | %s | %s" % (stamp(), clean(session, SESSION_CHARS) or "-", clean(kind, LINE_CHARS), outcome)
+    for s in secret_words:
+        if s:
+            text = text.replace(s, "<not written>")
+    try:
+        os.makedirs(folder(), mode=0o700, exist_ok=True)
+        p = path("alert.log")
+        try:
+            if os.path.getsize(p) > LOG_BYTES:
+                with open(p, "rb") as f:
+                    f.seek(-LOG_BYTES // 2, os.SEEK_END)
+                    keep = f.read()
+                keep = keep[keep.find(b"\n") + 1:]
+                with open(p, "wb") as f:
+                    f.write(keep)
+        except OSError:
+            pass
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+    except OSError:
+        pass
+    return text
+
+
+class Lock:
+    """The state file's lock (alert.lock): held for the few milliseconds of a read and a write, never during a
+    send; after 2 seconds of waiting the program goes on without it."""
+
+    def __enter__(self):
+        self.fd = None
+        if fcntl is None:
+            return self
+        try:
+            os.makedirs(folder(), mode=0o700, exist_ok=True)
+            self.fd = os.open(path("alert.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError:
+            return self
+        end = time.time() + 2
+        while True:
+            try:
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except OSError as e:
+                if e.errno not in (errno.EAGAIN, errno.EACCES) or time.time() > end:
+                    return self
+                time.sleep(0.02)
+
+    def __exit__(self, *exc):
+        if self.fd is not None:
+            os.close(self.fd)
+
+
+def read_state():
+    try:
+        with open(path("alert-state.json"), encoding="utf-8") as f:
+            state = json.load(f)
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def at(entry):
+    """The time of a session's last alert, or None for an entry this program did not write."""
+    try:
+        return float(entry["at"]) if isinstance(entry, dict) else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def write_state(state, now):
+    state = {k: v for k, v in state.items() if at(v) is not None and now - at(v) < STATE_DAYS * 86400}
+    tmp = "%s.tmp-%d" % (path("alert-state.json"), os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+    os.replace(tmp, path("alert-state.json"))
+
+
+def claim(session, kind, repeat, now):
+    """Whether an alert of `kind` for `session` may go now (None), or how many seconds ago the last one of the same
+    kind went. A claim is written down at once, so that two events of one moment send once; `unclaim` takes it
+    back when the send fails."""
+    with Lock():
+        state = read_state()
+        last = state.get(session)
+        if at(last) is not None and last.get("kind") == kind and 0 <= now - at(last) < repeat:
+            return int(now - at(last)), None
+        state[session] = {"at": now, "kind": kind}
+        try:
+            write_state(state, now)
+        except OSError:
+            pass
+        return None, last
+
+
+def unclaim(session, previous, now):
+    with Lock():
+        state = read_state()
+        mine = state.get(session)
+        if isinstance(mine, dict) and mine.get("at") == now:
+            if isinstance(previous, dict):
+                state[session] = previous
+            else:
+                state.pop(session, None)
+            try:
+                write_state(state, now)
+            except OSError:
+                pass
+
+
+# ---------------------------------------------------------------------------------------------
+# tmux: the pane's session, and whether anybody is at a client of its server.
+
+class TmuxError(Exception):
+    pass
+
+
+def tmux(*args):
+    sock = os.environ.get("TMUX", "").split(",")[0]
+    cmd = ["tmux"] + (["-S", sock] if sock else []) + list(args)
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=4)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise TmuxError(e.__class__.__name__)
+    if r.returncode != 0:
+        raise TmuxError(clean(r.stderr.decode("utf-8", "replace"), 120) or "exit status %d" % r.returncode)
+    return r.stdout.decode("utf-8", "replace")
+
+
+def session_name():
+    pane = os.environ.get("TMUX_PANE", "")
+    args = ["display-message", "-p"] + (["-t", pane] if pane else []) + ["#{session_name}"]
+    return clean(tmux(*args), SESSION_CHARS)
+
+
+def somebody_there(idle, now):
+    """None when nobody is at the terminal, else the words that say why somebody may be."""
+    acts = [int(w) for w in tmux("list-clients", "-F", "#{client_activity}").split() if w.isdigit()]
+    if not acts:
+        return None
+    ago = int(now) - max(acts)
+    if ago >= idle:
+        return None
+    return ("tmux's last activity of a client of this server was %d s ago (under idle-seconds %d)"
+            % (max(ago, 0), idle))
+
+
+# ---------------------------------------------------------------------------------------------
+# The send.
+
+def header_text(value):
+    """A header value: as it is in plain ASCII, else RFC 2047 (ntfy reads both)."""
+    value = clean(value, 400)
+    try:
+        value.encode("ascii")
+        return value
+    except UnicodeEncodeError:
+        return "=?UTF-8?B?%s?=" % base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+
+def request(way, title, body):
+    if way[0] == "ntfy":
+        url = "%s/%s" % (way[2], way[1])
+        data = body.encode("utf-8")
+        headers = {"Title": header_text(title), "Content-Type": "text/plain; charset=utf-8"}
+    else:
+        url = os.environ.get("PMOSH_ALERT_PUSHOVER_URL") or PUSHOVER_URL
+        data = urllib.parse.urlencode({"token": way[2], "user": way[1], "title": title,
+                                       "message": body}).encode("ascii")
+        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+    headers["User-Agent"] = "pmosh-alert/%d" % VERSION
+    return urllib.request.Request(url, data=data, headers=headers, method="POST")
+
+
+def http_send(way, title, body):
+    """(True, "") or (False, why), within SEND_SECONDS."""
+    result = {}
+
+    def go():
+        try:
+            with urllib.request.urlopen(request(way, title, body), timeout=SEND_SECONDS) as r:
+                result["status"], result["body"] = r.status, r.read(8192)
+        except urllib.error.HTTPError as e:
+            result["status"] = e.code
+            try:
+                result["body"] = e.read(8192)
+            except Exception:
+                result["body"] = b""
+        except urllib.error.URLError as e:
+            r = e.reason
+            result["error"] = r if isinstance(r, str) else (getattr(r, "strerror", None) or r.__class__.__name__)
+        except Exception as e:
+            result["error"] = getattr(e, "strerror", None) or e.__class__.__name__
+
+    name = "ntfy" if way[0] == "ntfy" else "Pushover"
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(SEND_SECONDS)
+    if t.is_alive():
+        return False, "no answer from %s in %d s" % (name, SEND_SECONDS)
+    if "error" in result:
+        return False, "%s could not be reached: %s" % (name, clean(result["error"], 120))
+    status = result.get("status", 0)
+    if way[0] == "pushover":
+        try:
+            answer = json.loads(result.get("body", b"").decode("utf-8", "replace"))
+        except ValueError:
+            answer = {}
+        if status == 200 and isinstance(answer, dict) and answer.get("status") == 1:
+            return True, ""
+        errors = answer.get("errors") if isinstance(answer, dict) else None
+        said = "; ".join(clean(e, 80) for e in errors[:3]) if isinstance(errors, list) else ""
+        return False, "Pushover answered HTTP %d%s" % (status, (": " + said) if said else "")
+    if 200 <= status < 300:
+        return True, ""
+    return False, "ntfy answered HTTP %d" % status
+
+
+def command_send(line, title, body, session, kind):
+    env = dict(os.environ, PMOSH_ALERT_TITLE=title, PMOSH_ALERT_BODY=body, PMOSH_ALERT_SESSION=session,
+               PMOSH_ALERT_KIND=kind)
+    try:
+        p = subprocess.Popen(["/bin/sh", "-c", line], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+    except OSError as e:
+        return False, "the command could not start (%s)" % (e.strerror or e.__class__.__name__)
+    try:
+        code = p.wait(timeout=SEND_SECONDS)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.wait()
+        return False, "the command ran past %d s and was stopped" % SEND_SECONDS
+    return (True, "") if code == 0 else (False, "the command exited with status %d" % code)
+
+
+def send(conf, session, kind):
+    """Sends one alert; (True, "") or (False, why)."""
+    host = clean(socket.gethostname().split(".")[0], 64) or "server"
+    title = "pmosh · " + host
+    body = "%s: %s" % (session, kind) if session else kind
+    if conf.way[0] == "command":
+        return command_send(conf.way[1], title, body, session, kind)
+    return http_send(conf.way, title, body)
+
+
+# ---------------------------------------------------------------------------------------------
+# The modes.
+
+def event(kind):
+    """An event of an agent's (or a line of your own): the rule, the limit, the send, one log line."""
+    conf = read_conf()
+    if conf is None:
+        return
+    try:
+        os.setsid()  # out of the starter's process group: a hook's end does not end the send
+    except OSError:
+        pass
+    hide = conf.hidden()
+    if conf.problem:
+        log("-", kind, "not sent: " + conf.problem, hide)
+        return
+    if conf.off:
+        log("-", kind, "not sent: alerts are off (pmosh-alert --on)")
+        return
+    if not os.environ.get("TMUX"):
+        log("-", kind, "not sent: not inside tmux (no TMUX in the environment)")
+        return
+    now = time.time()
+    try:
+        session = session_name()
+        why = somebody_there(conf.idle, now)
+    except TmuxError as e:
+        log("-", kind, "not sent: tmux did not answer (%s)" % e, hide)
+        return
+    if why:
+        log(session, kind, "not sent: " + why)
+        return
+    # the session of this tmux server: two servers of one user can each have a session of the same name
+    key = "%s|%s" % (os.environ["TMUX"].split(",")[0], session)
+    ago, previous = claim(key, kind, conf.repeat, now)
+    if ago is not None:
+        log(session, kind, "not sent: an alert of this kind for this session went %d s ago (repeat-seconds %d)"
+            % (ago, conf.repeat))
+        return
+    ok, why = send(conf, session, kind)
+    if ok:
+        log(session, kind, "sent (%s)" % conf.way[0])
+    else:
+        unclaim(key, previous, now)
+        log(session, kind, "not sent: " + why, hide)
+
+
+def test():
+    conf = read_conf()
+    if conf is None:
+        print("There is no %s yet: pmosh-alert --setup ntfy (or pushover, or command) writes it." % path("alert.conf"))
+        return
+    if conf.problem:
+        print(conf.problem)
+        return
+    session = ""
+    if os.environ.get("TMUX"):
+        try:
+            session = session_name()
+        except TmuxError:
+            session = ""
+    kind = "a test of pmosh-alert"
+    ok, why = send(conf, session, kind)
+    outcome = "sent (%s)" % conf.way[0] if ok else "not sent: " + why
+    log(session or "-", kind, outcome, conf.hidden())
+    print(outcome[0].upper() + outcome[1:] + ".")
+    if conf.off:
+        print("Alerts at events are off: pmosh-alert --on turns them on.")
+
+
+def setup(args):
+    if not args or args[0] not in WAYS:
+        print("pmosh-alert --setup ntfy [TOPIC [SERVER]] | pushover USER_KEY APP_TOKEN | command 'COMMAND LINE'")
+        return
+    words = list(args)
+    made = False
+    if words[0] == "ntfy" and len(words) == 1:
+        words.append("pmosh-" + secrets.token_hex(16))
+        made = True
+    rest = " ".join(words[1:]) if words[0] == "command" else ""
+    way = parse_way(words if words[0] != "command" else ["command"], rest)
+    if isinstance(way, str):
+        print("Nothing was written: " + way + ".")
+        return
+    old = read_conf()
+    extra = old.extra if old else []
+    if way[0] == "command":
+        line = "command " + way[1]
+    else:
+        line = " ".join(way)
+    where = write_conf(conf_header() + [line] + extra)
+    print("Written: %s (mode 600). Alerts at events are on." % where)
+    if way[0] == "ntfy":
+        print("Alerts go to the ntfy topic %s on %s%s." % (way[1], way[2], " (made here at random, 128 bits)"
+                                                          if made else ""))
+        print("")
+        print("In the ntfy app on your phone (ntfy, in the App Store):")
+        if way[2] == NTFY_SERVER:
+            print("  1. Subscribe to the topic %s." % way[1])
+        else:
+            print("  1. Subscribe to the topic %s on the server %s." % (way[1], way[2]))
+        print("  2. Allow the app's notifications in iOS.")
+        print("")
+        print("Anyone who knows the topic can read what is sent to it and send to it: keep it like a password.")
+        if way[2] != NTFY_SERVER:
+            print("On an iPhone, alerts from a server of your own arrive at once only if that server forwards to "
+                  "ntfy.sh (upstream-base-url in its configuration).")
+    elif way[0] == "pushover":
+        print("Alerts go to Pushover, to the user key you gave.")
+    else:
+        print("Alerts run your command, with PMOSH_ALERT_TITLE, PMOSH_ALERT_BODY, PMOSH_ALERT_SESSION and "
+              "PMOSH_ALERT_KIND in its environment.")
+    print("Then: pmosh-alert --test")
+
+
+def switch(on):
+    conf = read_conf()
+    if conf is None:
+        print("There is no %s yet: pmosh-alert --setup writes it." % path("alert.conf"))
+        return
+    with open(path("alert.conf"), encoding="utf-8") as f:
+        lines = [l for l in f.read().splitlines() if l.strip() != "off"]
+    if not on:
+        lines.append("off")
+    write_conf(lines)
+    print("Alerts at events are %s." % ("on" if on else "off"))
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip("\n"))
+        return
+    first = argv[0]
+    if first == "--event":
+        name = argv[1] if len(argv) > 1 else ""
+        if name not in KINDS:
+            conf = read_conf()
+            if conf is not None:
+                log("-", clean(name, 40) or "-", "not sent: --event takes finished, permission or waits")
+            return
+        event(KINDS[name])
+    elif first == "--setup":
+        setup(argv[1:])
+    elif first == "--test":
+        test()
+    elif first in ("--off", "--on"):
+        switch(first == "--on")
+    elif first.startswith("-"):
+        print("pmosh-alert: %s is not an option of this program (pmosh-alert --help)" % clean(first, 40))
+    else:
+        line = clean(" ".join(argv), LINE_CHARS)
+        if line:
+            event(line)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except KeyboardInterrupt:
+        pass
+    except Exception as e:
+        try:
+            log("-", "-", "not sent: pmosh-alert failed (%s)" % e.__class__.__name__)
+        except Exception:
+            pass
+    sys.exit(0)
