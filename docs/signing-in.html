@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signing in: the password once, then the key</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>Signing in: the password once, then the key</h1>
+<p>pmosh signs in to your server with an SSH key that it makes on the phone. There are two ways to put that key on the server.</p>
+<h2>The key</h2>
+<p>On first launch, pmosh makes an ed25519 key pair on the device and keeps its private key in the iOS Keychain. The setup form shows the public key, with <strong>Copy public key</strong> and <strong>Share public key</strong> under it. A key pair is made for each install.</p>
+<h2>Way 1: the password once</h2>
+<p>Type the account's password in the form's <strong>Password</strong> row ("optional"; under it: "Used once to add this device's key to your host. Never saved."). When you tap <strong>Connect</strong>, pmosh signs in with the password one time and runs one command that adds the device's public key line to <code>~/.ssh/authorized_keys</code>:</p>
+<ul>
+<li>it makes <code>~/.ssh</code> (mode 700) and the file (mode 600) when they are missing, and otherwise only takes write access for group and others off them;</li>
+<li>it adds the line only when no line in the file holds that key, at the end of the file;</li>
+<li>no other line of the file is read back, moved or rewritten.</li>
+</ul>
+<p>The server has to accept a password for that one sign-in. The password is not saved; from then on pmosh signs in with the key.</p>
+<h2>Way 2: the key by hand</h2>
+<p>Leave <strong>Password</strong> empty, copy the public key from the form, and add it as one line to <code>~/.ssh/authorized_keys</code> of the account on the server, the way you add any SSH key. Then tap <strong>Connect</strong>. This way works on a server that accepts keys only.</p>
+<h2>The server's key</h2>
+<p>pmosh keeps the fingerprints of the server keys it has connected to, so a changed server key is detected.</p>
+<h2>On more than one device</h2>
+<p>With the optional pmosh account (Sign in with Apple), your host, key rows, settings and SSH key follow you to your other iPhones and iPads through your own iCloud. Nothing requires an account. <a href="privacy.html">Privacy</a> says what goes where.</p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>

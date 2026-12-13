@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The amber tab number, and how the plugin makes it exact</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>The amber tab number, and how the plugin makes it exact</h1>
+<p>pmosh draws a row of tab numbers. When a tab that is not on screen wants you, its number turns amber, and a tap on the tab count goes to the next amber tab after the one on screen, in the order of the row, going round from the last tab to the first. The mark stays until that tab comes on screen, the tab is closed, or the marks are turned off. The tab on screen is never marked. Settings › Behavior › <strong>Mark tabs that are waiting</strong> turns the marks off; it is on when you install the app.</p>
+<h2>What marks a tab</h2>
+<p>The app reads each tab's output, and these mark it:</p>
+<ol>
+<li><strong>The rule that needs no setup:</strong> the program in the tab has printed for 2 seconds or more and then stopped for 3. An agent redraws while it works and stops when it finishes or asks you something. The seconds are seconds that the app ran, so time iOS kept the app stopped does not count.</li>
+<li><strong>The terminal bell:</strong> a BEL byte on its own.</li>
+<li><strong>A desktop-notification escape:</strong> OSC 9, OSC 777 with <code>notify</code>, or OSC 99, also inside tmux's passthrough.</li>
+<li><strong>A program-status escape:</strong> OSC 7501 leaving the <code>working</code> state for a state other than <code>clear</code>, after at least one second.</li>
+</ol>
+<p>While pmosh is in the background or its connection is gone, tmux keeps a bell for it: pmosh adds an entry to each session's <code>alert-bell</code> hook that stores the time in the session option <code>@pmosh_wants</code>, and reads it back when it attaches again. A bell that rang while you were away marks the tab when you come back.</p>
+<p>pmosh shows no alert while the phone is locked, and it sends no push notifications.</p>
+<h2>Why the plugin</h2>
+<p>In a test of Claude Code 2.1.260 under tmux on 2026-12-13, with its notification settings at their defaults, Claude Code wrote no terminal bell at the end of a turn, at a permission prompt, or in the 75 seconds after a turn, so pmosh had only the 2-second and 3-second rule to go by. That rule marks a tab 3 seconds after Claude Code stops printing, and a turn with less than 2 seconds of output is not marked by it.</p>
+<p>The plugin rings the bell on these events of Claude Code, so the mark comes when the bell arrives:</p>
+<table>
+<thead>
+<tr>
+<th>Claude Code's event</th>
+<th>When it fires</th>
+<th>In the test of 2026-12-13 (Claude Code 2.1.260, tmux 3.4)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Stop</code></td>
+<td>Claude Code has finished responding (not after you interrupt it)</td>
+<td>one bell at the end of each of two turns</td>
+</tr>
+<tr>
+<td><code>PermissionRequest</code></td>
+<td>Claude Code is about to ask you for permission to use a tool</td>
+<td>one bell when the permission prompt came up</td>
+</tr>
+<tr>
+<td><code>Notification</code>, type <code>idle_prompt</code></td>
+<td>about 60 seconds after a reply, if you have not typed since</td>
+<td>one bell 60 seconds after the turn</td>
+</tr>
+<tr>
+<td><code>Notification</code>, types <code>elicitation_dialog</code> and <code>elicitation_url_dialog</code></td>
+<td>an MCP server asks you to fill in a form or to open an address, and you have not typed for about six seconds</td>
+<td>not tested</td>
+</tr>
+</tbody>
+</table>
+<h2>How it rings</h2>
+<p>A hook has no terminal of its own. The plugin's hook prints one line of JSON, <code>{"terminalSequence":"\u0007"}</code>, and Claude Code writes that BEL to its own terminal, which inside tmux is its own pane. No other pane gets it. tmux passes the byte to pmosh in that pane's output, and runs the session's <code>alert-bell</code> hook. Outside tmux the hook prints nothing, so nothing rings.</p>
+<p>Claude Code writes such a sequence only in an interactive session: in the same test, a turn run with <code>claude -p</code> ran the hook, and no bell came. Other terminals that are attached to the same tmux session get the bell too, as tmux handles any bell (see <code>bell-action</code> and <code>visual-bell</code> in <code>man tmux</code>).</p>
+<p>Install it in a Claude Code session (version 2.1.275 or later):</p>
+<pre><code>/plugin install pmosh --marketplace pmosh-app/pmosh
+</code></pre>
+<p>Turn it off with <code>claude plugin disable pmosh@pmosh</code>, or remove it with <code>claude plugin uninstall pmosh@pmosh</code>. The hook's own text is <a href="https://github.com/pmosh-app/pmosh/blob/main/hooks/bell.sh">hooks/bell.sh</a>, and the events are in <a href="https://github.com/pmosh-app/pmosh/blob/main/hooks/hooks.json">hooks/hooks.json</a>.</p>
+<h2>Other agents</h2>
+<p>An agent that rings the bell, or sends one of the escapes above, when it finishes gets its tab marked the same way. <a href="codex-and-other-agents.html">Codex and other agents</a> has more.</p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>

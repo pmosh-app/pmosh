@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""
+show-in-reply -- put pictures INSIDE the reply text of a Claude Code tab in pmosh, not under a tool call.
+
+    show-in-reply [-c CAPTION] FILE [FILE...]
+    show-in-reply [-c CAPTION] [--loop] [--from S] [--mix] [--poster FILE | --poster-at S] [--keep] VIDEO
+
+`show` draws a picture under the row it prints, and in Claude Code that row is in a tool call's output, above
+the reply. This puts each picture in the outbox WITHOUT announcing it and prints the row to write in the reply:
+
+    reply-row: pmosh-pic:<id> <name> <WxH>
+
+In the reply, write everything after "reply-row: " on a row of its own: a blank line before and after it,
+never the reply's first row (that one starts with Claude Code's dot), never inside a list. pmosh 1.5.42 and
+later finds a row that starts with the key and an id its tab does not hold, asks this host for the entry once,
+and draws it under the row with no card (Pictures.adopt in the app), when the entry was made from that tab
+(`show` writes the tab's tmux session into the entry from TMUX_PANE). The model does not matter: nothing has
+to be written after a tool call except the reply itself.
+
+Second way in: a watcher (this script with --watch, detached) waits up to 15 min for the first row to be in the
+pane, and 8 s later announces every picture the phone has not marked as placed (`show --again ID`, the way a
+picture sent with plain `show` arrives; an announce for a placed picture changes nothing). Its log:
+/tmp/reply-pics-watch.log. Read it, or `show --list`, on the next turn.
+
+First use, 11-21 19:11: two pictures, both marked "scroll" by the phone the second their rows were in the pane.
+
+11-30: a video or a sound goes the same way. `show`
+makes it a picture entry (its poster, with the video beside it) and prints the same row; the reply carries that row,
+and pmosh draws the poster under it with a play mark and its length, and plays it there at a tap (a build before
+videos draws the poster alone). The video's own options are handed to `show` as they are. The watcher's log is
+$SHOW_IN_REPLY_LOG when that is set (the tests), else the file below.
+
+In tool calls, never print a row that starts with the key and a real id: every such row is a place the picture
+is drawn. That is why this prints "reply-row: " in front. Needs `show` to keep -q, --no-wait, -c, --again and
+PMOSH_SHOW_TTY.
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+KEY = "pmosh-pic:"
+LOG = os.environ.get("SHOW_IN_REPLY_LOG") or "/tmp/reply-pics-watch.log"
+ROW = re.compile("^" + re.escape(KEY) + r"([a-z0-9]{6,32}) \S")
+
+
+def say(text):
+    with open(LOG, "a") as f:
+        f.write(time.strftime("%m-%d %H:%M:%S ") + text + "\n")
+
+
+def show_program():
+    """The `show` this program starts: $PMOSH_SHOW when it is set, else the one in this program's own folder
+    (`pmosh-show` in a copy of the repository or in the plugin, `show` after an install), else `show` on the PATH.
+    So another program named show that stands earlier on the PATH is never the one that runs."""
+    named = os.environ.get("PMOSH_SHOW")
+    if named:
+        return named
+    here = os.path.dirname(os.path.realpath(sys.argv[0]))
+    for name in ("pmosh-show", "show"):
+        beside = os.path.join(here, name)
+        if os.path.isfile(beside) and os.access(beside, os.X_OK):
+            return beside
+    return "show"
+
+
+def tmux(*args):
+    r = subprocess.run(("tmux",) + args, capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else ""
+
+
+def mark(pane, pid):
+    """Where the phone says the picture went (`@pmosh_pic_place_<id>` on the pane), or ''."""
+    m = re.search(r'^@pmosh_pic_place_%s "?([^"\n]+)' % pid, tmux("show-options", "-p", "-t", pane), re.M)
+    return m.group(1) if m else ""
+
+
+def watch(pane, ids):
+    say("watching pane %s for the rows of: %s" % (pane, " ".join(ids)))
+    row = re.compile("^[ \u00a0]{0,5}" + re.escape(KEY + ids[0]) + " ", re.M)
+    for _ in range(900):
+        if row.search(tmux("capture-pane", "-p", "-t", pane, "-S", "-200")):
+            break
+        time.sleep(1)
+    else:
+        say("the row of %s never came into the pane in 15 min" % ids[0])
+        return
+    say("the row of %s is in the pane" % ids[0])
+    time.sleep(8)
+    for pid in ids:
+        where = mark(pane, pid)
+        if where:
+            say("%s placed from its row, nothing announced: %s" % (pid, where))
+            continue
+        say("%s has no mark 8 s after the first row: announcing it" % pid)
+        # stdout is a pipe here, so show tells the app it cannot say where its line is, and the app looks for it.
+        r = subprocess.run([show_program(), "--again", pid, "-q", "--no-wait"], capture_output=True, text=True)
+        say("    show --again said: %s %s" % (r.stdout.strip(), r.stderr.strip()))
+    time.sleep(25)
+    for pid in ids:
+        say("%s 33 s after the first row: %s" % (pid, mark(pane, pid) or "no mark"))
+
+
+def main():
+    if len(sys.argv) > 3 and sys.argv[1] == "--watch":
+        watch(sys.argv[2], sys.argv[3:])
+        return 0
+    ap = argparse.ArgumentParser(prog="show-in-reply", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("-c", "--caption", default="", help="one line drawn with the picture")
+    # 11/30: a video's (or a sound's) options, handed to show as they are.
+    ap.add_argument("--loop", action="store_true", help="a video or a sound: over and over")
+    ap.add_argument("--from", dest="start", metavar="SECONDS", help="a video or a sound: start playing it there")
+    ap.add_argument("--mix", action="store_true", help="a video or a sound: the phone's other sound goes on")
+    ap.add_argument("--poster", metavar="FILE", help="a video or a sound: this picture as its poster")
+    ap.add_argument("--poster-at", dest="poster_at", metavar="SECONDS", help="a video: the frame there as its poster")
+    ap.add_argument("--keep", action="store_true", help="as it is, when the phone takes it as it is")
+    ap.add_argument("pictures", nargs="+", metavar="FILE")
+    args = ap.parse_args()
+    passed = ((["--loop"] if args.loop else []) + (["--from", args.start] if args.start else [])
+              + (["--mix"] if args.mix else []) + (["--poster", args.poster] if args.poster else [])
+              + (["--poster-at", args.poster_at] if args.poster_at else []) + (["--keep"] if args.keep else []))
+    pane = os.environ.get("TMUX_PANE")
+    if not pane:
+        print("show-in-reply: no TMUX_PANE: this has to run in the tab's own pane", file=sys.stderr)
+        return 2
+    work = tempfile.mkdtemp(prefix="show-in-reply-")
+    ids = []
+    try:
+        for n, path in enumerate(args.pictures):
+            stem, ext = os.path.splitext(os.path.basename(path))
+            # Letters, digits and dashes only: the name is part of the reply's row, where markdown eats _ and *.
+            name = (re.sub("[^a-z0-9]+", "-", stem.lower()).strip("-")[:30] or "picture-%d" % (n + 1)) + ext.lower()
+            copy = os.path.join(work, name)
+            shutil.copyfile(path, copy)
+            cmd = [show_program(), "-q", "--no-wait"] + (["-c", args.caption] if args.caption else []) + passed + [copy]
+            # The escape goes nowhere: the phone hears of the picture from its row in the reply.
+            r = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PMOSH_SHOW_TTY="/dev/null"))
+            line = next((l for l in r.stdout.splitlines() if ROW.match(l)), "")
+            if not line:
+                print("show-in-reply: show gave no row for %s: %s %s" % (path, r.stdout.strip(), r.stderr.strip()),
+                      file=sys.stderr)
+                return 1
+            ids.append(ROW.match(line).group(1))
+            print("reply-row: " + line)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    subprocess.Popen([os.path.realpath(sys.argv[0]), "--watch", pane] + ids, start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print("in the reply: the text after 'reply-row: ', each on a row of its own, a blank line before and after, "
+          "not the first row, not in a list. watcher log: " + LOG)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

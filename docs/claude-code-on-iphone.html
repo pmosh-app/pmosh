@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code on your own server, from an iPhone</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>Claude Code on your own server, from an iPhone</h1>
+<p>This guide is for using Claude Code that runs on a server of yours (a Linux machine, a Mac, a rented server) from the pmosh app on an iPhone or iPad. The phone needs only the app. The server needs what step 1 lists; the plugin of step 4 is optional.</p>
+<h2>1. On the server</h2>
+<ul>
+<li>An SSH server that the phone can reach, and an account on it that you can sign in to.</li>
+<li>tmux. On Debian or Ubuntu: <code>sudo apt install tmux</code>. On Fedora: <code>sudo dnf install tmux</code>. On a Mac with Homebrew: <code>brew install tmux</code>.</li>
+<li>Claude Code, installed for that account as Anthropic's documentation describes, and signed in once from a terminal there.</li>
+<li>python3. The app uses it for its panel of Claude Code chats and its panel of models; it runs its own small programs with it each time and installs nothing.</li>
+</ul>
+<p>If tmux is new to you, <a href="tmux-in-five-minutes.html">tmux in five minutes</a> has what pmosh needs from it.</p>
+<h2>2. In the app</h2>
+<ol>
+<li>Install pmosh from the App Store: <a href="https://apps.apple.com/app/id6788939205">https://apps.apple.com/app/id6788939205</a></li>
+<li>In the setup form, type the server's address in <strong>Host</strong>, your account in <strong>Username</strong>, and the <strong>Port</strong> when it is not 22. <strong>tmux session</strong> names the first tab's session; it is <code>main</code> when you leave it empty.</li>
+<li>Type the account's password in <strong>Password</strong> once, or add the key that the form shows to <code>~/.ssh/authorized_keys</code> yourself. <a href="signing-in.html">Signing in</a> says what each way does.</li>
+<li>Tap <strong>Connect</strong>. The first tab is that tmux session.</li>
+</ol>
+<h2>3. A tab that runs Claude Code</h2>
+<p>Hold <strong>+</strong> and choose the tab that starts Claude Code. In a session that pmosh makes, Claude Code uses its classic renderer, so the conversation lands in tmux's history and scrolls under your finger.</p>
+<ul>
+<li>Swipe in from the left edge for the Claude Code chats on the server, and tap one to resume it in a tab.</li>
+<li>Swipe in from the right edge for the models your server's Claude Code offers, and tap one to switch that tab to it.</li>
+<li>Swipe from tab to tab. Two tabs are free; pmosh Pro gives more.</li>
+<li>The camera and photos keys send a photo to the server, into <code>~/.pmosh/inbox</code>, and type its path at the prompt, so Claude Code can open it.</li>
+</ul>
+<h2>4. Know when a tab waits for you</h2>
+<p>When Claude Code in another tab has printed for 2 seconds or more and then stops for 3, that tab's number turns amber. In a test of Claude Code 2.1.260 under tmux on 2026-12-13, Claude Code with its notification settings at their defaults wrote no terminal bell at the end of a turn, at a permission prompt, or in the 75 seconds after a turn, so pmosh had only that rule to go by. With the plugin, the same test gave one bell at the end of each turn, one when the permission prompt came up, and one 60 seconds after a turn when nothing had been typed, and the number turns amber when the bell arrives. In a Claude Code session:</p>
+<pre><code>/plugin install pmosh --marketplace pmosh-app/pmosh
+</code></pre>
+<p><a href="amber-tab-number.html">The amber tab number</a> has the details. pmosh shows no alert while the phone is locked.</p>
+<h2>5. Pictures from Claude Code</h2>
+<p>With the plugin on, <code>/pmosh:show FILE</code> asks Claude Code to put a picture, a video or a sound inside its reply. Claude Code can also run <code>show FILE</code> with its Bash tool; pmosh then draws the picture under the line that <code>show</code> prints, or on a card over the tab when that line is not in the pane. <a href="https://github.com/pmosh-app/pmosh/blob/main/host/README.md">host/README.md</a> describes both programs.</p>
+<p>pmosh is not made by, endorsed by or partnered with Anthropic. Claude Code is a product of Anthropic.</p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>

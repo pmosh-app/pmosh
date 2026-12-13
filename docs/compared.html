@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pmosh and the other ways to reach a coding agent from an iPhone</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>pmosh and the other ways to reach a coding agent from an iPhone</h1>
+<p>There are several ways to reach a coding agent that runs on your own computer or server from an iPhone. The table sets them side by side. Each cell of another maker's row is that maker's own words, quoted from its own pages, read on 2026-12-13; the addresses are under the table. A cell that the pages read did not answer says so. Prices are the ones on those pages, in US dollars.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>How it connects</th>
+<th>What runs on your server</th>
+<th>Price</th>
+<th>Alerts while the phone is locked</th>
+<th>Open source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>pmosh</strong></td>
+<td>SSH from the app to your server; each tmux session is a tab, attached with tmux's control mode</td>
+<td>an SSH server and tmux; python3 for the chats and models panels; optionally the programs and the plugin in this repository</td>
+<td>two tabs free; pmosh Pro $3.99 a month or $29.99 a year, with a 7-day free trial</td>
+<td>none</td>
+<td>the app: no; the programs and the plugin in this repository: yes (MIT)</td>
+</tr>
+<tr>
+<td><strong>Remote Control</strong> (Anthropic)</td>
+<td>"Your local Claude Code session makes outbound HTTPS requests only and never opens inbound ports on your machine"; "All traffic travels through the Anthropic API over TLS"</td>
+<td>"a Claude Code session running on your machine"; "When you start Remote Control, it registers with the Anthropic API and polls for work."</td>
+<td>"available on Pro, Max, Ultra, Team, and Enterprise plans. API keys are not supported."</td>
+<td>"When Remote Control is active, Claude can send push notifications to your phone."</td>
+<td>not stated on the page read</td>
+</tr>
+<tr>
+<td><strong>Happy</strong></td>
+<td>the <code>happy</code> program: "Then it encrypts this information and sends it to a server."; the mobile app "gets the encrypted data from the server"; "Self-hostable - Run your own relay server"</td>
+<td>the <code>happy</code> program: "This runs on your computer. It starts Claude Code and watches what it does."</td>
+<td>"Yes, free. Voice has a free tier with limits and an optional subscription."</td>
+<td>"Get push notifications when Claude Code needs your input"</td>
+<td>"Open source (MIT)"</td>
+</tr>
+<tr>
+<td><strong>Moshi</strong></td>
+<td>"Moshi connects directly to your own Mac, Linux machine, WSL box, or VPS over SSH, Mosh, or ET. There’s no session relay"</td>
+<td>"You don’t need a wrapper command or host daemon"; "Install moshi-hook on your machine to add structured agent context"</td>
+<td>"Free — a complete terminal. No account, no card."; "$89.99 billed yearly"; the pricing page's title: "Pro from $14.99/mo"</td>
+<td>"push notifications, free forever"; "Lock Screen &amp; Watch Live Activity, Dynamic Island, Apple Watch"</td>
+<td>not stated on the pages read</td>
+</tr>
+<tr>
+<td><strong>Blink Shell</strong>, a general SSH app, with tmux on the server</td>
+<td>"Mosh &amp; SSH clients for iOS"</td>
+<td>"Make sure you have ssh set up on your desired destination."; for Mosh: "To use Mosh you must install it on the server."</td>
+<td>"Get 2 weeks free. Then just $19.99/year."</td>
+<td>its setting "Notification on background shell": "Display an alert when a BEL is received if the terminal is in the background or out of focus."; "When Blink is sent to the background the system can kill the remote connection after some time."</td>
+<td>"Open Source" is in its list of features</td>
+</tr>
+</tbody>
+</table>
+<p>What pmosh has: each tmux session on your server is a tab, the number of a tab that waits for you turns amber, Claude Code chats and models are a swipe from the edge, and the connection is plain SSH to a server you run. What pmosh lacks: it has no alert of any kind while the phone is locked, no Mosh connection, no app for Android, and the app is not open source.</p>
+<h2>The pages read</h2>
+<ul>
+<li>pmosh: its App Store page, <a href="https://apps.apple.com/app/id6788939205">https://apps.apple.com/app/id6788939205</a></li>
+<li>Remote Control: <a href="https://code.claude.com/docs/en/remote-control">https://code.claude.com/docs/en/remote-control</a></li>
+<li>Happy: <a href="https://happy.engineering/docs/faq/">https://happy.engineering/docs/faq/</a> and <a href="https://happy.engineering/docs/how-it-works/">https://happy.engineering/docs/how-it-works/</a> (these pages describe the <code>happy</code> program, which they say "is in maintenance mode"; the maker's front page, <a href="https://happy.engineering/">https://happy.engineering/</a>, is titled "Happy — All-in-one workspace for you, your agents, and your team" and links a "Desktop app" and a "Claude Code mobile app")</li>
+<li>Moshi: <a href="https://getmoshi.app/">https://getmoshi.app/</a> and <a href="https://getmoshi.app/pricing">https://getmoshi.app/pricing</a></li>
+<li>Blink Shell: <a href="https://blink.sh/">https://blink.sh/</a>, <a href="https://docs.blink.sh/">https://docs.blink.sh/</a> (its Quick Start), <a href="https://docs.blink.sh/advanced/advanced-mosh">https://docs.blink.sh/advanced/advanced-mosh</a> and <a href="https://docs.blink.sh/basics/notifications">https://docs.blink.sh/basics/notifications</a></li>
+</ul>
+<p>pmosh is not made by, endorsed by or partnered with Anthropic, OpenAI or the makers of the other products named here. Each name is its owner's.</p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>

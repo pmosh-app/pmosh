@@ -1,0 +1,1427 @@
+#!/usr/bin/env python3
+"""
+pmosh-show -- show a picture, a video or a sound in the pmosh tab this runs in.
+
+    show FILE [FILE...]          one or more pictures (a group is lettered A, B, C ...)
+    show https://host/pic.jpg    a link is fetched first
+    cmd | show -                 a picture on stdin
+    show -c "the front door" door.jpg
+    show --sheet a.jpg b.jpg c.jpg d.jpg     one lettered contact sheet instead of four pictures
+    show --session main7 chart.png           another tab, by its tmux session name
+    show clip.mp4                            a video: its poster in the tab, a tap there plays it with its sound
+    show --loop --from 3 --mix clip.mov      ... over and over, from 0:03, with the phone's other sound going on
+    show song.m4a                            a sound: a picture of its sound, a tap plays it
+
+A program in a pmosh pane (an agent's shell tool, a script, a person at the prompt) hands the phone a
+picture, and pmosh shows it in that tab. A video (or a sound) goes the same way, as a picture (its
+poster) with the video beside it; see "A video or a sound" below.
+
+How it travels. The picture's bytes never ride the terminal stream:
+  1. this script puts the picture, sized for a phone, in ~/.pmosh/outbox/<id>/ on the host
+     (NN.jpg / NN.png and one line of JSON, meta.json);
+  2. it writes a reference to the pane's terminal: ESC ] 1337 ; pmosh-show=<id>:<w>x<h>:<n> BEL.
+     tmux control mode passes the escape through raw, and nothing is drawn or moved by it, so a
+     full-screen program in the pane (Claude Code) is not disturbed;
+  3. pmosh fetches ~/.pmosh/outbox/<id>/ over its SSH side channel (the channel an upload uses
+     the other way) and shows the picture;
+  4. pmosh marks the pane (`@pmosh_pic_ack <id>`), and this script says whether that happened.
+It also prints `pmosh-pic:<id> ...` on stdout. That line is the picture's handle in the pane's
+text: tapping it in pmosh opens the picture again, for as long as the host keeps it.
+
+No dependency is required. With Pillow installed a picture is turned upright, sized down to
+2400 px on its long edge (a PNG to 2880) and re-encoded when that helps; without it a PNG / JPEG / GIF / WebP /
+HEIC goes as it is. A video or a sound needs ffmpeg and ffprobe on the host. Entries older than 14 days are
+removed from the outbox on every run.
+"""
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+VERSION = 1
+OUTBOX = os.path.join(os.path.expanduser("~"), ".pmosh", "outbox")
+MAX_EDGE = 2400                      # a photo's long edge on arrival, pixels
+LOSSLESS_EDGE = 2880                 # a PNG's (a phone's own screen picture is 2556 to 2868 tall: untouched)
+PASS_BYTES = 4 * 1024 * 1024         # a PNG / JPEG at or under this, already upright and small: as is
+PASS_BYTES_NO_PILLOW = 8 * 1024 * 1024
+PNG_CAP = 3 * 1024 * 1024            # a re-encoded PNG over this goes as JPEG
+GROUP_BYTES = 20 * 1024 * 1024       # one call, after sizing (the app refuses more than 24 MB)
+GROUP_PICS = 12
+FETCH_BYTES = 40 * 1024 * 1024
+KEEP_DAYS = 14
+KEEP_BYTES = 1024 * 1024 * 1024      # 11/30: 300 MB until videos (a video may be 100 MB)
+ACK_OPTION = "@pmosh_pic_ack"
+ACK_WAIT = 4.0
+FIRST_PICTURES = (1, 5, 25)          # pmosh 1.5.25 is the first that shows pictures
+ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
+
+
+class ShowError(Exception):
+    pass
+
+
+def new_id():
+    return "".join(secrets.choice(ID_ALPHABET) for _ in range(10))
+
+
+# ---------------------------------------------------------------------------------------------
+# What a file is, read from its first bytes (no library).
+
+def sniff(head):
+    """'png' | 'jpeg' | 'gif' | 'webp' | 'heic' | 'bmp' | 'tiff' | 'svg' | 'pdf' | None."""
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    if head[4:8] == b"ftyp" and head[8:12] in (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"heim", b"heis", b"avif"):
+        return "heic"
+    if head[:2] == b"BM":
+        return "bmp"
+    if head[:4] in (b"II*\x00", b"MM\x00*"):
+        return "tiff"
+    if head[:5] == b"%PDF-":
+        return "pdf"
+    text = head[:600].lstrip().lower()
+    if text.startswith(b"<svg") or (text.startswith(b"<?xml") and b"<svg" in head[:4000].lower()):
+        return "svg"
+    return None
+
+
+def dims(path, kind):
+    """(width, height) from the file's own header; (0, 0) when it cannot be read this way."""
+    try:
+        with open(path, "rb") as f:
+            if kind == "png":
+                head = f.read(24)
+                return struct.unpack(">II", head[16:24])
+            if kind == "gif":
+                head = f.read(10)
+                return struct.unpack("<HH", head[6:10])
+            if kind == "bmp":
+                head = f.read(26)
+                w, h = struct.unpack("<ii", head[18:26])
+                return (abs(w), abs(h))
+            if kind == "webp":
+                head = f.read(30)
+                tag = head[12:16]
+                if tag == b"VP8X":
+                    w = 1 + int.from_bytes(head[24:27], "little")
+                    h = 1 + int.from_bytes(head[27:30], "little")
+                    return (w, h)
+                if tag == b"VP8L":
+                    b0, b1, b2, b3 = head[21], head[22], head[23], head[24]
+                    w = 1 + (((b1 & 0x3F) << 8) | b0)
+                    h = 1 + (((b3 & 0x0F) << 10) | (b2 << 2) | ((b1 & 0xC0) >> 6))
+                    return (w, h)
+                if tag == b"VP8 ":
+                    w, h = struct.unpack("<HH", head[26:30])
+                    return (w & 0x3FFF, h & 0x3FFF)
+                return (0, 0)
+            if kind == "jpeg":
+                return jpeg_dims(f)
+    except (OSError, struct.error, IndexError):
+        pass
+    return (0, 0)
+
+
+def jpeg_dims(f):
+    """The frame header's size, with the EXIF orientation applied (5-8 swap the two)."""
+    f.seek(2)
+    orientation = 1
+    while True:
+        marker = f.read(2)
+        if len(marker) < 2 or marker[0] != 0xFF:
+            return (0, 0)
+        code = marker[1]
+        if code in (0xD8, 0x01) or 0xD0 <= code <= 0xD7:
+            continue
+        size = f.read(2)
+        if len(size) < 2:
+            return (0, 0)
+        n = struct.unpack(">H", size)[0]
+        if code == 0xE1:
+            seg = f.read(n - 2)
+            o = exif_orientation(seg)
+            if o:
+                orientation = o
+            continue
+        if code in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            seg = f.read(5)
+            h, w = struct.unpack(">HH", seg[1:5])
+            return (h, w) if orientation in (5, 6, 7, 8) else (w, h)
+        f.seek(n - 2, 1)
+
+
+def exif_orientation(seg):
+    """Tag 0x0112 out of an APP1 segment, or None."""
+    if not seg.startswith(b"Exif\x00\x00") or len(seg) < 20:
+        return None
+    t = seg[6:]
+    order = "<" if t[:2] == b"II" else ">" if t[:2] == b"MM" else None
+    if order is None:
+        return None
+    try:
+        ifd = struct.unpack(order + "I", t[4:8])[0]
+        count = struct.unpack(order + "H", t[ifd:ifd + 2])[0]
+        for i in range(count):
+            e = t[ifd + 2 + 12 * i: ifd + 14 + 12 * i]
+            tag, typ = struct.unpack(order + "HH", e[:4])
+            if tag == 0x0112 and typ == 3:
+                return struct.unpack(order + "H", e[8:10])[0]
+    except (struct.error, IndexError):
+        return None
+    return None
+
+
+# ---------------------------------------------------------------------------------------------
+# One picture, made ready for the phone.
+
+def pillow():
+    """The Pillow modules, or None when it is not installed."""
+    try:
+        from PIL import Image, ImageOps
+    except Exception:
+        return None
+    try:
+        # An iPhone's own photos (HEIC), when the plugin is there. Without it they go as they
+        # are: the phone reads its own format.
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except Exception:
+        pass
+    return Image, ImageOps
+
+
+EXT = {"png": "png", "jpeg": "jpg", "gif": "gif", "webp": "webp", "heic": "heic", "bmp": "bmp", "tiff": "tiff"}
+
+
+def rasterize(path, kind, workdir):
+    """An SVG or a PDF's first page as a PNG, with whatever converter the host has."""
+    out = os.path.join(workdir, "raster-%s.png" % secrets.token_hex(4))
+    tries = []
+    if kind == "svg":
+        tries = [["rsvg-convert", "-w", "1600", "-o", out, path],
+                 ["inkscape", path, "--export-type=png", "--export-width=1600", "--export-filename=" + out],
+                 ["magick", "-density", "200", path, out],
+                 ["convert", "-density", "200", path, out]]
+    elif kind == "pdf":
+        stem = out[:-4]
+        tries = [["pdftoppm", "-png", "-r", "130", "-f", "1", "-l", "1", "-singlefile", path, stem],
+                 ["sips", "-s", "format", "png", path, "--out", out],
+                 ["magick", "-density", "130", path + "[0]", out]]
+    for cmd in tries:
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        except (subprocess.SubprocessError, OSError):
+            continue
+        if os.path.exists(out) and os.path.getsize(out) > 0:
+            return out
+    raise ShowError("%s: no converter on this host for a %s (tried %s)"
+                    % (os.path.basename(path), kind.upper(), ", ".join(c[0] for c in tries)))
+
+
+def prepare(path, name, workdir, max_edge, keep):
+    """`path` as a file the phone decodes: (file, ext, width, height). `keep` sends it as it is."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+    except OSError as e:
+        raise ShowError("%s: %s" % (name, e.strerror or e))
+    kind = sniff(head)
+    if kind is None:
+        raise ShowError("%s: not a picture this can send (PNG, JPEG, GIF, WebP, HEIC, BMP, TIFF, SVG, PDF)" % name)
+    if kind in ("svg", "pdf"):
+        path = rasterize(path, kind, workdir)
+        kind = "png"
+    size = os.path.getsize(path)
+    w, h = dims(path, kind)
+    pil = pillow()
+    if keep or pil is None:
+        cap = GROUP_BYTES if keep else PASS_BYTES_NO_PILLOW
+        if size > cap:
+            raise ShowError("%s: %.1f MB is over the %d MB this sends as is%s"
+                            % (name, size / 1048576.0, cap // 1048576,
+                               "" if keep else "; with Pillow installed (pip install pillow) it is sized down first"))
+        return path, EXT[kind], w, h
+    Image, ImageOps = pil
+    lossless = kind in ("png", "gif", "bmp", "tiff")
+    if not max_edge:
+        max_edge = LOSSLESS_EDGE if lossless else MAX_EDGE
+    try:
+        im = Image.open(path)
+        orientation = 1
+        try:
+            orientation = im.getexif().get(0x0112, 1) or 1
+        except Exception:
+            pass
+        frames = getattr(im, "n_frames", 1)
+        pw, ph = im.size
+        upright = orientation == 1
+        small = max(pw, ph) <= max_edge
+        # Already what the phone wants: the file itself, byte for byte.
+        if upright and small and size <= PASS_BYTES and (kind in ("png", "jpeg") or (kind == "gif" and frames > 1)):
+            return path, EXT[kind], pw, ph
+        im.load()
+        im = ImageOps.exif_transpose(im)
+        if max(im.size) > max_edge:
+            scale = max_edge / float(max(im.size))
+            im = im.resize((max(1, round(im.size[0] * scale)), max(1, round(im.size[1] * scale))), Image.LANCZOS)
+        icc = im.info.get("icc_profile")
+        if lossless:
+            out = os.path.join(workdir, "pic-%s.png" % secrets.token_hex(4))
+            if im.mode not in ("RGB", "RGBA", "L", "LA", "P"):
+                im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+            im.save(out, "PNG", optimize=False, compress_level=6, **({"icc_profile": icc} if icc else {}))
+            if os.path.getsize(out) <= PNG_CAP:
+                return out, "png", im.size[0], im.size[1]
+        out = os.path.join(workdir, "pic-%s.jpg" % secrets.token_hex(4))
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            rgba = im.convert("RGBA")
+            flat = Image.new("RGB", rgba.size, (255, 255, 255))
+            flat.paste(rgba, mask=rgba.split()[3])
+            im = flat
+        elif im.mode != "RGB":
+            im = im.convert("RGB")
+        im.save(out, "JPEG", quality=88, optimize=True, **({"icc_profile": icc} if icc else {}))
+        return out, "jpg", im.size[0], im.size[1]
+    except ShowError:
+        raise
+    except Exception as e:
+        # Pillow could not read it (a HEIC without the plugin, a damaged file): as it is, if the
+        # phone can read that kind itself.
+        if size <= PASS_BYTES_NO_PILLOW:
+            return path, EXT[kind], w, h
+        raise ShowError("%s: could not be read to size it down (%s)" % (name, e))
+
+
+# ---------------------------------------------------------------------------------------------
+# A video or a sound (11/30). It goes out as a picture entry: its poster is the entry's picture (01.jpg), which every pmosh since 1.5.25
+# draws, and the video is a file beside it, v01.mp4, named in the poster's own record:
+#     "video": {"v": 1, "file": "v01.mp4", "bytes": N, "seconds": S, "w": W, "h": H, "sound": true}
+# with the host's values after them, each left out for its default: "loop": true (default: once), "start": S (default
+# 0), "mix": true (default: other sound on the phone stops while it plays). A pmosh that does not know videos never
+# asks for v01.mp4 (its fetch takes the files named NN.*) and draws the poster; one that does draws the poster with a
+# play mark and its length, and plays the video in place at a tap, fetching its bytes then over the same side channel,
+# as they come. The phone plays H.264 (or HEVC tagged hvc1) with AAC in mp4 or mov: a file that is that, within the
+# limits below, goes as it is; anything else is made into that by ffmpeg here. A sound goes the same way: its poster is
+# a picture of the sound, its file AAC in m4a.
+
+VIDEO_V = 1
+VIDEO_EDGE = 1280                    # a sized video's long edge: the scroll shows at most 1179 px across on an iPhone 15 Pro
+VIDEO_FPS = 30
+VIDEO_KBPS = 2000                    # the video's cap; CRF 23 under it (with the sound about 16 MB a minute)
+VIDEO_CRF = 23
+SOUND_KBPS = 128
+AS_IS_KBPS = 2600                    # a file within the limits at or under this (all its streams) goes as it is
+VIDEO_CAP = 100 * 1024 * 1024        # a video's file after sizing; over it show refuses
+SOUND_POSTER = (1280, 360)           # the picture of a sound's shape
+FFMPEG_SECONDS = 1800
+VIDEO_EXTS = ("mp4", "m4v", "mov")
+# Image codecs ffprobe reports as a "video" stream: a still picture, or a song's cover (attached_pic).
+STILL_CODECS = {"png", "mjpeg", "bmp", "gif", "webp", "tiff", "jpeg2000", "jpegls", "pam", "pbm", "pgm", "ppm", "heif"}
+# The first pmosh that plays videos (show's second line names it beside the phone's own version): 1.5.60.
+FIRST_VIDEOS = (1, 5, 60)
+VIDEO_KEY = "video"                  # in @pmosh_settings: 1 from the first pmosh that plays videos
+
+
+def tool(name):
+    """ffmpeg or ffprobe: PMOSH_FFMPEG / PMOSH_FFPROBE when set, else PATH, else where a Mac keeps them (Homebrew),
+    which a shell that is not a login shell may not have on its PATH."""
+    named = os.environ.get("PMOSH_" + name.upper())
+    if named:
+        return named if os.access(named, os.X_OK) else None
+    found = shutil.which(name)
+    if found:
+        return found
+    for d in ("/opt/homebrew/bin", "/usr/local/bin"):
+        p = os.path.join(d, name)
+        if os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def probe(path):
+    """ffprobe's account of a file (its format and its streams); None when there is no ffprobe or it reads nothing."""
+    exe = tool("ffprobe")
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    try:
+        info = json.loads(r.stdout.decode("utf-8", "replace"))
+    except ValueError:
+        return None
+    return info if isinstance(info, dict) and info.get("streams") else None
+
+
+def streams_of(info, kind):
+    return [s for s in info.get("streams") or [] if s.get("codec_type") == kind]
+
+
+def seconds_of(info, stream=None):
+    """The stream's length in seconds, else the file's; 0 when neither says."""
+    for value in ((stream or {}).get("duration"), (info.get("format") or {}).get("duration")):
+        try:
+            d = float(value)
+        except (TypeError, ValueError):
+            continue
+        if d > 0:
+            return d
+    return 0.0
+
+
+def moving_picture(info):
+    """The file's first video stream that moves: not a song's cover picture, not a still image."""
+    for s in streams_of(info, "video"):
+        if (s.get("disposition") or {}).get("attached_pic"):
+            continue
+        frames = str(s.get("nb_frames") or "0")
+        if s.get("codec_name") in STILL_CODECS and (int(frames) if frames.isdigit() else 0) <= 1 \
+                and not seconds_of(info, s):
+            continue
+        return s
+    return None
+
+
+def turn_of(stream):
+    """How far the stream is turned for showing, in degrees (0, 90, 180, 270): its display matrix, or the old tag."""
+    for sd in stream.get("side_data_list") or []:
+        if "rotation" in sd:
+            try:
+                return int(round(float(sd["rotation"]))) % 360
+            except (TypeError, ValueError):
+                pass
+    try:
+        return int((stream.get("tags") or {}).get("rotate", 0)) % 360
+    except (TypeError, ValueError):
+        return 0
+
+
+def shown_size(stream):
+    """(width, height) as the video is seen: its pixels' shape applied, turned upright."""
+    w, h = int(stream.get("width") or 0), int(stream.get("height") or 0)
+    try:
+        a, b = (int(x) for x in (stream.get("sample_aspect_ratio") or "1:1").split(":"))
+        if a > 0 and b > 0 and a != b:
+            w = int(round(w * a / float(b)))
+    except ValueError:
+        pass
+    return (h, w) if turn_of(stream) in (90, 270) else (w, h)
+
+
+def frame_rate(stream):
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        try:
+            n, d = (int(x) for x in (stream.get(key) or "0/0").split("/"))
+        except ValueError:
+            continue
+        if n > 0 and d > 0:
+            return n / float(d)
+    return 0.0
+
+
+def index_first(path):
+    """True when an mp4 / mov keeps its index (moov) before its media (mdat), so the phone can play it as it
+    arrives; False when the index comes after, or the file is not boxes at all."""
+    try:
+        with open(path, "rb") as f:
+            while True:
+                head = f.read(8)
+                if len(head) < 8:
+                    return False
+                size, kind = struct.unpack(">I4s", head)
+                skip = size - 8
+                if size == 1:
+                    big = f.read(8)
+                    if len(big) < 8:
+                        return False
+                    skip = struct.unpack(">Q", big)[0] - 16
+                if kind == b"moov":
+                    return True
+                if kind == b"mdat" or size == 0 or skip < 0:
+                    return False
+                f.seek(skip, 1)
+    except (OSError, struct.error):
+        return False
+
+
+def container_problem(info):
+    """None when the file is an mp4 or a mov; else its kind, in words."""
+    names = ((info.get("format") or {}).get("format_name") or "").split(",")
+    return None if "mp4" in names or "mov" in names else "a %s file" % (names[0] or "kind of").upper()
+
+
+def codec_problem(video, sound):
+    """None when the phone plays these streams (AVPlayer: H.264 with 8-bit 4:2:0 pixels, or HEVC tagged hvc1; AAC or
+    ALAC sound, or none); else why not, in words."""
+    if video is not None:
+        codec, tag = video.get("codec_name") or "?", video.get("codec_tag_string") or "?"
+        if codec == "h264":
+            if video.get("pix_fmt") not in ("yuv420p", "yuvj420p"):
+                return "H.264 with %s pixels" % video.get("pix_fmt")
+        elif codec == "hevc":
+            if tag != "hvc1":
+                return "HEVC tagged %s, not hvc1" % tag
+        else:
+            return "%s video" % codec.upper()
+    if sound is not None and sound.get("codec_name") not in ("aac", "alac"):
+        return "%s sound" % (sound.get("codec_name") or "?").upper()
+    return None
+
+
+def not_playable(info, video, sound):
+    """None when the phone plays the file as it is (those streams in mp4 or mov); else why not, in words."""
+    return container_problem(info) or codec_problem(video, sound)
+
+
+def over_limits(info, video):
+    """None when a playable file is small enough to go as it is; else what is over, in words."""
+    w, h = shown_size(video)
+    if max(w, h) > VIDEO_EDGE:
+        return "%dx%d is over %d px" % (w, h, VIDEO_EDGE)
+    fps = frame_rate(video)
+    if fps > VIDEO_FPS + 0.5:
+        return "%.0f frames a second is over %d" % (fps, VIDEO_FPS)
+    try:
+        kbps = int((info.get("format") or {}).get("bit_rate") or 0) / 1000.0
+    except ValueError:
+        kbps = 0
+    if kbps > AS_IS_KBPS:
+        return "%.0f kbit/s is over %d" % (kbps, AS_IS_KBPS)
+    return None
+
+
+def even(v):
+    return max(2, int(round(v / 2.0)) * 2)
+
+
+def h264_encoder():
+    """The H.264 encoder this host's ffmpeg has, as the words for it: libx264 first."""
+    exe = tool("ffmpeg")
+    try:
+        r = subprocess.run([exe, "-hide_banner", "-encoders"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
+        listed = r.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError, TypeError):
+        listed = ""
+    for name, words in (("libx264", ["-preset", "veryfast", "-crf", str(VIDEO_CRF), "-maxrate", "%dk" % VIDEO_KBPS,
+                                     "-bufsize", "%dk" % (2 * VIDEO_KBPS), "-profile:v", "high"]),
+                        ("h264_videotoolbox", ["-b:v", "%dk" % VIDEO_KBPS, "-profile:v", "high"]),
+                        ("h264_nvenc", ["-b:v", "%dk" % VIDEO_KBPS, "-maxrate", "%dk" % VIDEO_KBPS, "-profile:v", "high"])):
+        if re.search(r"^\s*V\S*\s+%s\s" % name, listed, re.M):
+            return [name] + words
+    return None
+
+
+def ffmpeg(args, name):
+    """ffmpeg with these words; its last error line in the ShowError when it fails."""
+    exe = tool("ffmpeg")
+    if not exe:
+        raise ShowError("%s: a video or a sound needs ffmpeg on this host, and it has none (install ffmpeg)" % name)
+    try:
+        r = subprocess.run([exe, "-hide_banner", "-nostdin", "-v", "error", "-y"] + args, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, timeout=FFMPEG_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise ShowError("%s: ffmpeg did not finish in %d minutes" % (name, FFMPEG_SECONDS // 60))
+    except OSError as e:
+        raise ShowError("%s: ffmpeg could not run (%s)" % (name, e.strerror or e))
+    if r.returncode != 0:
+        last = [l for l in r.stderr.decode("utf-8", "replace").splitlines() if l.strip()][-1:] or ["exit %d" % r.returncode]
+        raise ShowError("%s: ffmpeg could not make it (%s)" % (name, last[0][:200]))
+
+
+def classify(path, name):
+    """'picture' (the kinds above), 'video' or 'sound' (what ffprobe reads as one); a ShowError naming the file for
+    anything else."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+    except OSError as e:
+        raise ShowError("%s: %s" % (name, e.strerror or e))
+    if sniff(head) is not None:
+        return "picture", None
+    info = probe(path)
+    if info is not None:
+        if moving_picture(info) is not None and seconds_of(info) > 0:
+            return "video", info
+        if streams_of(info, "audio") and seconds_of(info) > 0:
+            return "sound", info
+    if info is None and not tool("ffprobe"):
+        raise ShowError("%s: not a picture this can send (PNG, JPEG, GIF, WebP, HEIC, BMP, TIFF, SVG, PDF), and this "
+                        "host has no ffprobe to read a video or a sound (install ffmpeg)" % name)
+    raise ShowError("%s: not a picture, a video or a sound this can send (pictures: PNG, JPEG, GIF, WebP, HEIC, BMP, "
+                    "TIFF, SVG, PDF; videos and sounds: what ffmpeg reads)" % name)
+
+
+def poster_size(w, h):
+    s = min(1.0, VIDEO_EDGE / float(max(w, h, 1)))
+    return even(w * s), even(h * s)
+
+
+def make_poster(src, out, name, size, at, frames_from, poster_file, workdir):
+    """The poster, `size` pixels, as a JPEG: from --poster's picture (filled to the video's shape, the middle kept), or
+    the frame at --poster-at, or the most telling frame of the first four seconds from `frames_from` (ffmpeg's
+    thumbnail filter: a fade in from black is not a poster)."""
+    w, h = size
+    fit = "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1" % (w, h, w, h)
+    if poster_file:
+        pic, _ext, _pw, _ph = prepare(poster_file, os.path.basename(poster_file), workdir, 0, False)
+        ffmpeg(["-i", pic, "-vf", fit, "-frames:v", "1", "-q:v", "3", out], os.path.basename(poster_file))
+    elif at is not None:
+        ffmpeg(["-ss", "%.3f" % at, "-i", src, "-vf", fit, "-frames:v", "1", "-q:v", "3", out], name)
+    else:
+        ffmpeg(["-ss", "%.3f" % frames_from, "-t", "4", "-i", src, "-vf", "thumbnail=120," + fit, "-frames:v", "1",
+                "-q:v", "3", out], name)
+    if not os.path.exists(out) or os.path.getsize(out) == 0:
+        raise ShowError("%s: no frame for its poster%s" % (name, " at %.1f s" % at if at is not None else ""))
+
+
+def prepare_video(path, name, info, workdir, keep, start, poster_file, poster_at):
+    """A video as the phone plays it, and its poster: {'poster', 'w', 'h', 'video', 'ext', 'seconds', 'sound', 'how',
+    'vw', 'vh'} ('w' x 'h': the poster's pixels; 'vw' x 'vh': the video's, as it is seen)."""
+    video = moving_picture(info)
+    sounds = streams_of(info, "audio")
+    sound = sounds[0] if sounds else None
+    seconds = seconds_of(info, video)
+    if start and start >= seconds:
+        raise ShowError("%s: --from %.1f is past its end (%.1f s)" % (name, start, seconds))
+    why_not = not_playable(info, video, sound)
+    ext = os.path.splitext(name)[1].lstrip(".").lower()
+    ext = ext if ext in VIDEO_EXTS else "mp4"
+    maps = ["-map", "0:%d" % video["index"]] + (["-map", "0:%d" % sound["index"]] if sound else [])
+    # HEVC tagged hev1 with sound the phone plays: only its tag is in the way.
+    hev1 = (video.get("codec_name") == "hevc" and video.get("codec_tag_string") == "hev1"
+            and video.get("pix_fmt") in ("yuv420p", "yuv420p10le") and codec_problem(None, sound) is None)
+    if keep:
+        if why_not:
+            raise ShowError("%s: the phone does not play it as it is (%s); without --keep show makes it playable"
+                            % (name, why_not))
+        out, how = path, "as it is (--keep)"
+    elif why_not is None and over_limits(info, video) is None:
+        if index_first(path):
+            out, how = path, "as it is"
+        else:
+            # The same streams, the index moved to the front (no frame made again): it plays as it arrives.
+            out = os.path.join(workdir, "video-%s.%s" % (secrets.token_hex(4), ext))
+            ffmpeg(["-i", path] + maps + ["-c", "copy", "-movflags", "+faststart", out], name)
+            how = "as it is, its index moved to the front"
+    elif over_limits(info, video) is None and (codec_problem(video, sound) is None or hev1):
+        # Streams the phone plays (or HEVC that wants only its tag) in another kind of file: the same streams, in mp4.
+        out = os.path.join(workdir, "video-%s.mp4" % secrets.token_hex(4))
+        ffmpeg(["-i", path] + maps + ["-c", "copy"] + (["-tag:v", "hvc1"] if hev1 else [])
+               + ["-movflags", "+faststart", out], name)
+        how, ext = "the same streams in mp4 (%s)" % why_not, "mp4"
+    else:
+        encoder = h264_encoder()
+        if not encoder:
+            raise ShowError("%s: this host's ffmpeg has no H.264 encoder (libx264) to make it playable" % name)
+        w, h = poster_size(*shown_size(video))
+        vf = ["scale=%d:%d" % (w, h), "setsar=1"]
+        if frame_rate(video) > VIDEO_FPS + 0.5:
+            vf.append("fps=%d" % VIDEO_FPS)
+        vf.append("format=yuv420p")
+        out = os.path.join(workdir, "video-%s.mp4" % secrets.token_hex(4))
+        args = ["-i", path, "-map", "0:%d" % video["index"]]
+        if sound:
+            args += ["-map", "0:%d" % sound["index"], "-c:a", "aac", "-b:a", "%dk" % SOUND_KBPS]
+            if int(sound.get("channels") or 2) > 2:
+                args += ["-ac", "2"]
+        args += ["-vf", ",".join(vf), "-c:v"] + encoder + ["-pix_fmt", "yuv420p", "-map_metadata", "-1",
+                                                           "-movflags", "+faststart", out]
+        ffmpeg(args, name)
+        how, ext = "made playable (%s)" % (why_not or over_limits(info, video)), "mp4"
+    size = os.path.getsize(out)
+    if size > VIDEO_CAP:
+        raise ShowError("%s: %.1f MB after sizing is over the %d MB a video may be" % (name, size / 1048576.0,
+                                                                                     VIDEO_CAP // 1048576))
+    made = (probe(out) or info) if out != path else info
+    shown = moving_picture(made) or video
+    vw, vh = shown_size(shown)
+    w, h = poster_size(vw, vh)
+    poster = os.path.join(workdir, "poster-%s.jpg" % secrets.token_hex(4))
+    make_poster(out, poster, name, (w, h), poster_at, start or 0.0, poster_file, workdir)
+    return {"poster": poster, "w": w, "h": h, "video": out, "ext": ext, "seconds": seconds_of(made, shown) or seconds,
+            "sound": sound is not None, "how": how, "vw": vw, "vh": vh}
+
+
+def prepare_sound(path, name, info, workdir, keep, start, poster_file):
+    """A sound as the phone plays it (AAC in m4a, or the file as it is when it is that), and a picture of its shape
+    as its poster (or --poster's picture)."""
+    sound = streams_of(info, "audio")[0]
+    seconds = seconds_of(info, sound)
+    if start and start >= seconds:
+        raise ShowError("%s: --from %.1f is past its end (%.1f s)" % (name, start, seconds))
+    names = ((info.get("format") or {}).get("format_name") or "").split(",")
+    as_is = ("mp4" in names or "mov" in names) and sound.get("codec_name") in ("aac", "alac")
+    if keep and not as_is:
+        raise ShowError("%s: the phone does not play it as it is (%s sound in a %s file); without --keep show makes "
+                        "it playable" % (name, (sound.get("codec_name") or "?").upper(), (names[0] or "?").upper()))
+    if as_is and (keep or index_first(path)):
+        out, how = path, "as it is"
+    else:
+        out = os.path.join(workdir, "sound-%s.m4a" % secrets.token_hex(4))
+        ffmpeg(["-i", path, "-map", "0:%d" % sound["index"], "-vn", "-c:a", "aac", "-b:a", "%dk" % SOUND_KBPS,
+                "-map_metadata", "-1", "-movflags", "+faststart", out], name)
+        how = "made playable (%s sound)" % (sound.get("codec_name") or "?").upper()
+    size = os.path.getsize(out)
+    if size > VIDEO_CAP:
+        raise ShowError("%s: %.1f MB after sizing is over the %d MB a sound may be" % (name, size / 1048576.0,
+                                                                                     VIDEO_CAP // 1048576))
+    w, h = SOUND_POSTER
+    poster = os.path.join(workdir, "poster-%s.jpg" % secrets.token_hex(4))
+    if poster_file:
+        make_poster(out, poster, name, (w, h), None, 0.0, poster_file, workdir)
+    else:
+        ffmpeg(["-i", out, "-filter_complex",
+                "color=c=0x1c1c1e:s=%dx%d[bg];[0:a]showwavespic=s=%dx%d:split_channels=0:colors=0x8fc7ff[w];"
+                "[bg][w]overlay=format=auto,format=yuvj420p" % (w, h, w, h), "-frames:v", "1", "-q:v", "3", poster], name)
+    ext = os.path.splitext(name)[1].lstrip(".").lower() if out == path else "m4a"
+    return {"poster": poster, "w": w, "h": h, "video": out, "ext": ext if ext in ("m4a", "mp4") else "m4a",
+            "seconds": seconds, "sound": True, "how": how, "vw": 0, "vh": 0}
+
+
+def video_record(media, loop, start, mix):
+    """The poster's "video" field, without the file's name and size (write_entry adds those)."""
+    rec = {"v": VIDEO_V, "seconds": round(media["seconds"], 2), "w": media["vw"], "h": media["vh"],
+           "sound": bool(media["sound"])}
+    if loop:
+        rec["loop"] = True
+    if start:
+        rec["start"] = round(start, 3)
+    if mix:
+        rec["mix"] = True
+    return rec
+
+
+def length_words(seconds):
+    """0:12, 3:05, 1:02:03: a video's length as the phone draws it on the poster."""
+    s = max(1, int(round(seconds)))
+    return "%d:%02d:%02d" % (s // 3600, s % 3600 // 60, s % 60) if s >= 3600 else "%d:%02d" % (s // 60, s % 60)
+
+
+def letter(i):
+    """A, B, ... Z, AA, AB ... for the i-th picture of a group."""
+    s = ""
+    i += 1
+    while i > 0:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def contact_sheet(files, workdir, names):
+    """Every picture on one sheet, a letter on each: one picture to send instead of many."""
+    pil = pillow()
+    if pil is None:
+        raise ShowError("--sheet needs Pillow on this host (pip install pillow)")
+    Image, ImageOps = pil
+    from PIL import ImageDraw, ImageFont
+    n = len(files)
+    cols = 1 if n == 1 else 2 if n <= 4 else 3 if n <= 12 else 4
+    rows = (n + cols - 1) // cols
+    cell, gap = (600, 12) if cols <= 3 else (450, 10)
+    label_h = 44 if names else 0
+    sheet = Image.new("RGB", (cols * cell + (cols + 1) * gap, rows * (cell + label_h) + (rows + 1) * gap), (12, 12, 12))
+    draw = ImageDraw.Draw(sheet)
+
+    def font(size):
+        try:
+            return ImageFont.load_default(size)
+        except TypeError:
+            return ImageFont.load_default()
+
+    badge_font, name_font = font(40), font(26)
+    for i, (path, name) in enumerate(files):
+        try:
+            im = Image.open(path)
+            im.load()
+            im = ImageOps.exif_transpose(im).convert("RGB")
+        except Exception as e:
+            raise ShowError("%s: could not be read for the sheet (%s)" % (name, e))
+        # Every picture fills its cell as far as its shape allows, a small one scaled up: in a
+        # line-up they are compared, and a thumbnail-sized one in a corner is not looked at.
+        im = ImageOps.contain(im, (cell, cell), Image.LANCZOS)
+        cx = gap + (i % cols) * (cell + gap)
+        cy = gap + (i // cols) * (cell + label_h + gap)
+        draw.rectangle([cx, cy, cx + cell - 1, cy + cell - 1], fill=(28, 28, 30))
+        sheet.paste(im, (cx + (cell - im.size[0]) // 2, cy + (cell - im.size[1]) // 2))
+        tag = letter(i)
+        bw = 58 + 24 * (len(tag) - 1)
+        draw.rounded_rectangle([cx + 10, cy + 10, cx + 10 + bw, cy + 68], radius=29, fill=(0, 0, 0), outline=(255, 255, 255), width=3)
+        tb = draw.textbbox((0, 0), tag, font=badge_font)
+        draw.text((cx + 10 + (bw - (tb[2] - tb[0])) / 2 - tb[0], cy + 10 + (58 - (tb[3] - tb[1])) / 2 - tb[1]),
+                  tag, fill=(255, 255, 255), font=badge_font)
+        if names:
+            stem = os.path.splitext(name)[0][:34]
+            draw.text((cx + 6, cy + cell + 8), stem, fill=(220, 220, 220), font=name_font)
+    out = os.path.join(workdir, "sheet-%s.jpg" % secrets.token_hex(4))
+    sheet.save(out, "JPEG", quality=88, optimize=True)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Where the pictures come from.
+
+def clean_name(raw, fallback):
+    name = os.path.basename(raw.split("?")[0].rstrip("/")) or fallback
+    name = re.sub(r"[\x00-\x1f\x7f]+", "", name).strip()
+    return (name or fallback)[:80]
+
+
+def fetch(url, workdir):
+    """A link's bytes as a local file. http and https only."""
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "pmosh-show/%d (pictures for a terminal app)" % VERSION})
+    path = os.path.join(workdir, "fetched-%s" % secrets.token_hex(4))
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r, open(path, "wb") as f:
+            got = 0
+            while True:
+                block = r.read(256 * 1024)
+                if not block:
+                    break
+                got += len(block)
+                if got > FETCH_BYTES:
+                    raise ShowError("%s: over %d MB, not fetched" % (url, FETCH_BYTES // 1048576))
+                f.write(block)
+    except ShowError:
+        raise
+    except Exception as e:
+        raise ShowError("%s: could not be fetched (%s)" % (url, e))
+    return path
+
+
+def gather(sources, workdir):
+    """[(local file, shown name)] for the command line's files, links and `-`."""
+    out = []
+    for i, src in enumerate(sources):
+        if src == "-":
+            data = sys.stdin.buffer.read(FETCH_BYTES + 1)
+            if not data:
+                raise ShowError("-: nothing on stdin")
+            if len(data) > FETCH_BYTES:
+                raise ShowError("-: over %d MB" % (FETCH_BYTES // 1048576))
+            path = os.path.join(workdir, "stdin-%d" % i)
+            with open(path, "wb") as f:
+                f.write(data)
+            out.append((path, "picture"))
+        elif re.match(r"^https?://", src, re.I):
+            out.append((fetch(src, workdir), clean_name(src, "picture")))
+        else:
+            path = os.path.expanduser(src)
+            if not os.path.isfile(path):
+                raise ShowError("%s: no such file" % src)
+            out.append((path, clean_name(path, "picture")))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# The outbox: ~/.pmosh/outbox/<id>/{meta.json, 01.jpg, 02.png ...}
+
+def outbox_dir():
+    return os.environ.get("PMOSH_OUTBOX") or OUTBOX
+
+
+def write_entry(pics, caption, origin):
+    """Put the prepared pictures in a new outbox entry; returns (id, meta). meta.json goes in
+    last and by rename: an entry with a meta.json is complete."""
+    box = outbox_dir()
+    old = os.umask(0o077)
+    try:
+        os.makedirs(box, exist_ok=True)
+        for _ in range(8):
+            pid = new_id()
+            entry = os.path.join(box, pid)
+            try:
+                os.mkdir(entry)
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise ShowError("could not make an outbox entry in %s" % box)
+        listed = []
+        total = 0
+        for i, p in enumerate(pics):
+            fname = "%02d.%s" % (i + 1, p["ext"])
+            shutil.copyfile(p["path"], os.path.join(entry, fname))
+            size = os.path.getsize(os.path.join(entry, fname))
+            total += size
+            item = {"file": fname, "name": p["name"], "w": int(p["w"]), "h": int(p["h"]), "bytes": size}
+            if len(pics) > 1:
+                item["label"] = letter(i)
+            if p.get("video"):
+                # 11/30: the video (or sound) behind the poster, in a file an older pmosh never asks for (vNN.<ext>).
+                vname = "v%02d.%s" % (i + 1, p["video_ext"])
+                shutil.copyfile(p["video_path"], os.path.join(entry, vname))
+                rec = {"v": p["video"]["v"], "file": vname, "bytes": os.path.getsize(os.path.join(entry, vname))}
+                rec.update((k, v) for k, v in p["video"].items() if k != "v")
+                item["video"] = rec
+            listed.append(item)
+        if total > GROUP_BYTES:
+            shutil.rmtree(entry, ignore_errors=True)
+            raise ShowError("%.1f MB in one go is over the %d MB limit: send fewer, or --sheet"
+                            % (total / 1048576.0, GROUP_BYTES // 1048576))
+        meta = {"v": VERSION, "id": pid, "created": int(time.time()), "pics": listed}
+        if caption:
+            meta["caption"] = caption[:300]
+        if origin:
+            meta["from"] = origin
+        tmp = os.path.join(entry, ".meta.json.part")
+        with open(tmp, "w", encoding="ascii") as f:
+            f.write(json.dumps(meta, ensure_ascii=True, separators=(",", ":")) + "\n")
+        os.replace(tmp, os.path.join(entry, "meta.json"))
+        return pid, meta
+    finally:
+        os.umask(old)
+
+
+def prune(keep_id=None):
+    """Entries older than KEEP_DAYS go; then the oldest, while the outbox is over KEEP_BYTES."""
+    box = outbox_dir()
+    try:
+        names = [n for n in os.listdir(box) if ID_RE.match(n) and os.path.isdir(os.path.join(box, n))]
+    except OSError:
+        return 0
+    entries = []
+    for n in names:
+        d = os.path.join(box, n)
+        try:
+            size = sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d))
+            entries.append((os.path.getmtime(d), n, size))
+        except OSError:
+            continue
+    entries.sort()
+    removed = 0
+    cutoff = time.time() - KEEP_DAYS * 86400
+    total = sum(e[2] for e in entries)
+    for mtime, n, size in entries:
+        if n == keep_id:
+            continue
+        if mtime < cutoff or total > KEEP_BYTES:
+            shutil.rmtree(os.path.join(box, n), ignore_errors=True)
+            total -= size
+            removed += 1
+    return removed
+
+
+# ---------------------------------------------------------------------------------------------
+# The tab: which pane, its terminal, whether pmosh is on it.
+
+def tmux(*args):
+    """A tmux command's stdout, stripped; None when tmux is missing or the command fails."""
+    try:
+        r = subprocess.run(("tmux",) + args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    return r.stdout.decode("utf-8", "replace").strip()
+
+
+def find_pane(pane, session):
+    """{'pane', 'tty', 'session', 'app', 'client'} for the tab the picture goes to."""
+    if pane:
+        target = pane
+    elif session:
+        target = "=" + session + ":"
+    elif os.environ.get("TMUX") and os.environ.get("TMUX_PANE"):
+        target = os.environ["TMUX_PANE"]
+    else:
+        tabs = tmux("list-sessions", "-F", "#{session_name} #{@client_app}") or ""
+        names = [l.split()[0] for l in tabs.splitlines() if l.strip().endswith(" pmosh")]
+        hint = (" pmosh tabs on this host: " + ", ".join(names[:30])) if names else ""
+        raise ShowError("not inside a tmux pane: name the tab with --session NAME." + hint)
+    facts = tmux("display-message", "-p", "-t", target, "#{pane_id}\t#{pane_tty}\t#{session_name}")
+    if not facts or facts.count("\t") != 2:
+        raise ShowError("no such tab: %s" % (pane or session or target))
+    pane_id, tty, name = facts.split("\t")
+    app = tmux("show-options", "-t", pane_id, "-qv", "@client_app") or ""
+    env = tmux("show-environment", "-t", "=" + name, "PMOSH_CLIENT") or ""
+    client = env.split("=", 1)[1] if env.startswith("PMOSH_CLIENT=") else ""
+    return {"pane": pane_id, "tty": tty, "session": name, "app": app, "client": client}
+
+
+SETTINGS_OPTION = "@pmosh_settings"
+PICTURES_ROW = "Pictures from host"
+
+
+def pictures_switch(pane_id):
+    """"Pictures from host" as the tab's pmosh last wrote it into its session's @pmosh_settings
+    (pmosh 1.5.37 and later, 11/17): True or False; None when the option is not there, is not JSON
+    or does not say."""
+    raw = tmux("show-options", "-t", pane_id, "-qv", SETTINGS_OPTION) if pane_id else None
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return None
+    settings = value.get("settings") if isinstance(value, dict) else None
+    switch = settings.get(PICTURES_ROW) if isinstance(settings, dict) else None
+    return switch if isinstance(switch, bool) else None
+
+
+def phone_settings(pane_id):
+    """The tab's @pmosh_settings as pmosh last wrote it (pmosh 1.5.37 and later), a dict; None when it is not there or
+    not JSON."""
+    raw = tmux("show-options", "-t", pane_id, "-qv", SETTINGS_OPTION) if pane_id else None
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def poster_only_words(pane_id, client):
+    """11/30: '' when the tab's pmosh plays videos ("video": 1 in its @pmosh_settings); else the words for show's
+    second line that say the phone draws the poster alone, and why."""
+    settings = phone_settings(pane_id)
+    if settings is not None and settings.get(VIDEO_KEY) == 1:
+        return ""
+    version = (settings or {}).get("pmosh") or ".".join(map(str, client_version(client) or ())) or ""
+    if FIRST_VIDEOS:
+        first = ".".join(map(str, FIRST_VIDEOS))
+        why = ("its pmosh %s is older than %s" % (version, first)) if version else "its build is older than %s" % first
+    elif version:
+        why = "its pmosh %s plays no videos" % version
+    else:
+        why = "its pmosh did not say that it plays videos"
+    return "the phone draws the poster only: " + why
+
+
+def client_version(client):
+    """(1, 5, 25) out of "pmosh/1.5.25 (iPhone16,1; iOS 26.6)"; None when it is not there."""
+    m = re.match(r"^pmosh\+?/(\d+)\.(\d+)(?:\.(\d+))?", client or "")
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+
+
+def reference(pid, meta, line="u"):
+    """The escape the pane's terminal gets: OSC 1337 ; pmosh-show=<id>:<w>x<h>:<n>:<line>[:<sizes>[:<caption>]] BEL.
+    The 4th field (11/19, pictures in the scroll) says whether this call's pmosh-pic line will be a row of
+    that pane: l (it will), n (it will not), u (cannot tell); the 5th the other pictures' sizes when they
+    fit; the 6th (1.5.42) the caption's length in characters, so the app lays the block out with its caption
+    before the bytes come. pmosh 1.5.25 to 1.5.39 read the first three fields and accept 96 bytes, so they act
+    as before; 1.5.40 and 1.5.41 read five. t: the line is printed in another pane (--session, --pane), where
+    the picture is not."""
+    first = meta["pics"][0]
+    body = "pmosh-show=%s:%dx%d:%d:%s" % (pid, first["w"], first["h"], len(meta["pics"]), line)
+    rest = ",".join("%dx%d" % (p["w"], p["h"]) for p in meta["pics"][1:])
+    caption = len(meta.get("caption") or "")
+    for tail in ([":%s:%d" % (rest, caption)] if caption else []) + ([":" + rest] if rest else []):
+        if len(body) + len(tail) - len("pmosh-show=") <= 96:
+            body += tail
+            break
+    return ("\033]1337;" + body + "\a").encode("ascii")
+
+
+CC_INDENT = 10            # Claude Code wraps a tool's output at the pane's width less 10 columns
+CC_ROWS_SHOWN = 3         # and shows its first 3 rows when there are more than 4 (11/19, 2.1.260)
+
+
+def output_rows(text, width):
+    """Rows the text takes when wrapped character by character at `width` (how Claude Code wraps a tool's
+    output); a last line without its newline counts as one row being written."""
+    rows = 0
+    for line in text.split("\n"):
+        rows += max(1, -(-len(line) // width))
+    return rows
+
+
+def line_in_pane(where, target_is_here, fd=1):
+    """Whether the pmosh-pic line this call prints will be a row of the tab's pane, for the app (11/19):
+    'l' it will, 'n' it will not, 't' it is printed in another pane, 'u' this cannot tell. A shell prints it into the pane itself. Claude Code's
+    Bash tool writes a call's stdout and stderr to one file and shows the call's first rows only (measured on
+    2.1.260): what was written before this line says whether it is among them."""
+    if not where["pane"]:
+        return "u"
+    if not target_is_here:
+        return "t"
+    try:
+        if os.isatty(fd) and where["tty"] and os.path.realpath(os.ttyname(fd)) == os.path.realpath(where["tty"]):
+            return "l"
+    except OSError:
+        pass
+    if os.environ.get("CLAUDECODE") != "1":
+        return "u"
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return "u"
+        sys.stdout.flush()
+        pos = os.lseek(fd, 0, os.SEEK_CUR)
+        with open("/proc/self/fd/%d" % fd, "rb") as f:
+            before = f.read(min(pos, 1 << 20)).decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return "u"
+    width = tmux("display-message", "-p", "-t", where["pane"], "#{pane_width}") or ""
+    width = max(10, (int(width) if width.isdigit() else 80) - CC_INDENT)
+    if not before:
+        return "l"
+    rows = output_rows(before.rstrip("\n"), width) if before.endswith("\n") else output_rows(before, width) - 1
+    return "l" if rows < CC_ROWS_SHOWN else "n"
+
+
+def send_reference(tty, escape):
+    """One write to the pane's terminal. PMOSH_SHOW_TTY names a file instead (the tests)."""
+    path = os.environ.get("PMOSH_SHOW_TTY") or tty
+    flags = os.O_WRONLY | os.O_NOCTTY | (os.O_CREAT | os.O_APPEND if os.environ.get("PMOSH_SHOW_TTY") else 0)
+    try:
+        fd = os.open(path, flags, 0o600)
+    except OSError as e:
+        raise ShowError("the tab's terminal %s cannot be written (%s)" % (path, e.strerror or e))
+    try:
+        os.write(fd, escape)
+    finally:
+        os.close(fd)
+
+
+def wait_ack(pane_id, pid, seconds):
+    """(seconds, state) once pmosh marked the pane with this picture's id; None when it did not.
+    pmosh writes "<id> shown" when the tab is on screen in front of the person, and "<id> held"
+    when the picture waits for the tab to come on screen."""
+    start = time.time()
+    while time.time() - start < seconds:
+        mark = (tmux("show-options", "-p", "-t", pane_id, "-qv", ACK_OPTION) or "").split()
+        if mark and mark[0] == pid:
+            return time.time() - start, (mark[1] if len(mark) > 1 else "shown"), " ".join(mark[2:])
+        time.sleep(0.12)
+    return None
+
+
+# 11/19: why a picture is on a card and not in the scroll, as pmosh says it after "card:" in its mark.
+CARD_WHY = {
+    "hidden": "its pmosh-pic line is not in the pane, other output came before it in the same command "
+              "(run show as a command of its own)",
+    "tab": "its pmosh-pic line was printed in another tab",
+    "fullscreen": "a full-screen program has the pane",
+    "off": "Pictures in the scroll is off (pmosh Settings > Behavior)",
+    "noline": "no pmosh-pic line came into the pane",
+    "failed": "the phone could not fetch it",
+}
+
+
+# pmosh 1.5.42 and later write where each picture went on the tab's session (`@pmosh_pic_place_<id>`), which
+# `show --list` reads back.
+PLACE_REPORTS = (1, 5, 42)
+
+
+def answer(ack, tab, wait, version=None):
+    """show's second line from the phone's mark (seconds, shown|held, detail); `version` is the tab's pmosh.
+
+    11/19 (IMAGES-INLINE-FIX): it claims only what the phone reported. "inline" says the phone has the picture and
+    will put it under its line; under Claude Code that line reaches the pane only after show has ended, so the
+    placement itself can not be in this answer. "scroll" (1.5.42 and later) says the phone had already placed it."""
+    took, state, detail = ack
+    why = CARD_WHY.get(detail[5:], detail[5:] or "pmosh did not say why") if detail.startswith("card:") else ""
+    if detail == "scroll":
+        return ("in the scroll of pmosh tab %s, under its line (the phone reported it after %.1f s); that tab is %s"
+                % (tab, took, "on screen" if state == "shown" else "NOT on screen right now"))
+    if detail == "inline":
+        later = "; `show --list` tells when it has" if version is not None and version >= PLACE_REPORTS else ""
+        return ("on the phone after %.1f s, for pmosh tab %s, which is %s. pmosh puts the picture under this "
+                "pmosh-pic line once the line is in the tab; it has not reported that yet%s"
+                % (took, tab, "on screen" if state == "shown" else "NOT on screen right now", later))
+    if why and state == "held":
+        return ("on the phone after %.1f s, but pmosh tab %s is NOT on screen right now: it shows on a card over the "
+                "tab when that tab is next opened, not in the scroll: %s" % (took, tab, why))
+    if why:
+        return "on screen in pmosh tab %s after %.1f s, on a card over the tab, not in the scroll: %s" % (tab, took, why)
+    if state == "held":
+        return ("on the phone after %.1f s, but pmosh tab %s is NOT on screen right now: "
+                "it shows when that tab is next opened" % (took, tab))
+    return "on screen in pmosh tab %s after %.1f s" % (tab, took)
+
+
+def token_line(pid, meta):
+    """The picture's handle in the pane's text. The id comes first, so a wrap never splits it."""
+    pics = meta["pics"]
+    if len(pics) == 1:
+        p = pics[0]
+        size = (" %dx%d" % (p["w"], p["h"])) if p["w"] and p["h"] else ""
+        return ("pmosh-pic:%s %s%s" % (pid, p["name"], size))[:110]
+    names = ", ".join("%s %s" % (p.get("label", "?"), p["name"]) for p in pics)
+    return ("pmosh-pic:%s %d pictures: %s" % (pid, len(pics), names))[:110]
+
+
+# ---------------------------------------------------------------------------------------------
+
+PLACE_RE = re.compile(r'^@pmosh_pic_place_([a-z0-9]{6,32}) "?(scroll|card:[a-z]+) ([0-9]{9,11})"?$')
+
+
+def reported_places(sessions):
+    """{id: (word, epoch)}: where pmosh (1.5.42 and later) said each entry went, from the options it writes on
+    the panes of these tmux sessions, `@pmosh_pic_place_<id> "scroll <epoch>"` or `"card:<why> <epoch>"`. Read
+    commands only. None when tmux does not answer at all."""
+    if tmux("list-sessions", "-F", "#{session_name}") is None:
+        return None
+    found = {}
+    for session in sorted(sessions):
+        for pane in (tmux("list-panes", "-s", "-t", "=" + session, "-F", "#{pane_id}") or "").split():
+            for line in (tmux("show-options", "-p", "-t", pane) or "").splitlines():
+                m = PLACE_RE.match(line.strip())
+                if m and (m.group(1) not in found or int(m.group(3)) > found[m.group(1)][1]):
+                    found[m.group(1)] = (m.group(2), int(m.group(3)))
+    return found
+
+
+def place_words(word, epoch, now=None):
+    """`in the scroll since 19:57:38`, `on a card since 19:57:56: <why>` (a day other than today: with its date)."""
+    t = time.localtime(epoch)
+    same_day = time.localtime(now if now is not None else time.time())[:3] == t[:3]
+    since = time.strftime("%H:%M:%S" if same_day else "%m-%d %H:%M:%S", t)
+    if word == "scroll":
+        return "in the scroll since %s" % since
+    why = word[5:]
+    return "on a card since %s: %s" % (since, CARD_WHY.get(why, why))
+
+
+def list_outbox():
+    box = outbox_dir()
+    rows = []
+    try:
+        names = [n for n in os.listdir(box) if ID_RE.match(n)]
+    except OSError:
+        names = []
+    for n in names:
+        try:
+            with open(os.path.join(box, n, "meta.json"), encoding="ascii") as f:
+                meta = json.loads(f.readline())
+        except (OSError, ValueError):
+            continue
+        rows.append((meta.get("created", 0), n, meta))
+    rows.sort(reverse=True)
+    # 1.5.42: where the phone put each entry, as the app wrote it on the tab's pane.
+    sessions = {(m.get("from") or {}).get("session") for _, _, m in rows} - {None, ""}
+    places = reported_places(sessions) if rows else {}
+    for created, n, meta in rows:
+        pics = meta.get("pics", [])
+        age = max(0, int(time.time()) - created)
+        when = "%dm" % (age // 60) if age < 3600 else "%dh" % (age // 3600) if age < 172800 else "%dd" % (age // 86400)
+        size = sum(p.get("bytes", 0) for p in pics)
+        video = pics[0].get("video") if pics and isinstance(pics[0].get("video"), dict) else None
+        if video is not None:
+            # 11/30: a video's row says so, its length, and the entry's size with the video's file.
+            print("pmosh-pic:%s  %4s ago  %s %s  %5d KB  %s"
+                  % (n, when, "video" if video.get("w") else "sound", length_words(video.get("seconds") or 0),
+                     (size + int(video.get("bytes") or 0)) // 1024, (pics[0].get("name") or "?")[:60]))
+        else:
+            print("pmosh-pic:%s  %4s ago  %d pic%s  %5d KB  %s"
+                  % (n, when, len(pics), "" if len(pics) == 1 else "s", size // 1024,
+                     ", ".join(p.get("name", "?") for p in pics)[:60]))
+        tab = (meta.get("from") or {}).get("session")
+        if places is None:
+            where = "where it went is not known: tmux did not answer"
+        elif n in places:
+            where = place_words(*places[n])
+        else:
+            where = "not reported (pmosh 1.5.42 and later say where it went)"
+        print("    %s%s" % ("tab %s: " % tab if tab else "", where))
+    if not rows:
+        print("the outbox is empty (%s)" % box)
+
+
+def load_entry(pid):
+    if not ID_RE.match(pid):
+        raise ShowError("%s: not a picture id" % pid)
+    try:
+        with open(os.path.join(outbox_dir(), pid, "meta.json"), encoding="ascii") as f:
+            return json.loads(f.readline())
+    except (OSError, ValueError):
+        raise ShowError("pmosh-pic:%s is not in the outbox any more (entries are kept %d days)" % (pid, KEEP_DAYS))
+
+
+def main(argv=None):
+    prog = os.path.basename(sys.argv[0]) or "show"
+    ap = argparse.ArgumentParser(
+        prog=prog, formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Show a picture on the phone, in the pmosh tab this runs in.",
+        epilog="examples:\n"
+               "  %(prog)s chart.png\n"
+               "  %(prog)s -c \"the two candidates\" a.jpg b.jpg      a group, lettered A and B\n"
+               "  %(prog)s --sheet *.jpg                              one lettered contact sheet\n"
+               "  %(prog)s https://example.org/photo.jpg\n"
+               "  %(prog)s --session main7 chart.png                  another tab\n"
+               "  %(prog)s --again k3f9x2ab7q                         a picture sent before, once more\n"
+               "  %(prog)s clip.mp4                                   a video: its poster, a tap plays it there\n"
+               "  %(prog)s --loop --from 3 --mix clip.mov             over and over, from 0:03, other sound going on\n"
+               "  %(prog)s --poster-at 7.5 clip.mp4                   the frame at 0:07.5 as its poster\n"
+               "  %(prog)s song.m4a                                   a sound, with a picture of its shape\n")
+    ap.add_argument("pictures", nargs="*", metavar="FILE|URL|-", help="files, links, or - for stdin")
+    ap.add_argument("-c", "--caption", help="a line of text shown with the picture")
+    ap.add_argument("--sheet", action="store_true", help="one contact sheet of all of them, a letter on each (needs Pillow)")
+    ap.add_argument("--names", action="store_true", help="with --sheet: each file's name under its picture")
+    ap.add_argument("--session", metavar="NAME", help="the tab to show it in, by tmux session name (default: this pane's)")
+    ap.add_argument("--pane", metavar="%N", help="the tab to show it in, by tmux pane id")
+    ap.add_argument("--max", type=int, default=0, metavar="PIXELS",
+                    help="long edge on arrival (default %d for a photo, %d for a PNG)" % (MAX_EDGE, LOSSLESS_EDGE))
+    ap.add_argument("--keep", action="store_true", help="send each file as it is: no sizing, no re-encoding (a video "
+                    "only when the phone plays it as it is)")
+    ap.add_argument("--loop", action="store_true", help="a video or a sound: play it over and over (default: once)")
+    ap.add_argument("--from", dest="start", type=float, default=0.0, metavar="SECONDS",
+                    help="a video or a sound: start playing it there (default 0)")
+    ap.add_argument("--mix", action="store_true", help="a video or a sound: the phone's other sound goes on while it "
+                    "plays (default: it stops, and is told it may go on after)")
+    ap.add_argument("--poster", metavar="FILE", help="a video or a sound: this picture as its poster")
+    ap.add_argument("--poster-at", dest="poster_at", type=float, metavar="SECONDS",
+                    help="a video: the frame at this second as its poster (default: the most telling frame of the "
+                         "first four seconds)")
+    ap.add_argument("--wait", type=float, default=ACK_WAIT, metavar="SECONDS", help="how long to wait for the phone to confirm (default %g)" % ACK_WAIT)
+    ap.add_argument("--no-wait", action="store_true", help="do not wait for the phone to confirm")
+    ap.add_argument("--again", metavar="ID", help="show a picture that is still in the outbox once more")
+    ap.add_argument("--list", action="store_true", help="what the outbox holds")
+    ap.add_argument("-q", "--quiet", action="store_true", help="print only the pmosh-pic line")
+    args = ap.parse_args(argv)
+
+    if args.list:
+        list_outbox()
+        return 0
+    if not args.pictures and not args.again:
+        ap.print_usage(sys.stderr)
+        print("%s: name a picture (a file, a link, or - for stdin)" % prog, file=sys.stderr)
+        return 2
+    if args.again and args.pictures:
+        print("%s: --again takes an id and no files" % prog, file=sys.stderr)
+        return 2
+    media_opts = args.loop or args.start or args.mix or args.poster or args.poster_at is not None
+    if args.again and media_opts:
+        print("%s: --again sends the entry as it was made; --loop, --from, --mix and the poster are set when it is made"
+              % prog, file=sys.stderr)
+        return 2
+    if args.start < 0 or (args.poster_at is not None and args.poster_at < 0):
+        print("%s: --from and --poster-at take seconds from the start, 0 or more" % prog, file=sys.stderr)
+        return 2
+    if len(args.pictures) > GROUP_PICS and not args.sheet:
+        print("%s: %d pictures in one go is over %d; --sheet puts them on one lettered sheet"
+              % (prog, len(args.pictures), GROUP_PICS), file=sys.stderr)
+        return 2
+
+    workdir = tempfile.mkdtemp(prefix="pmosh-show-")
+    try:
+        testing = bool(os.environ.get("PMOSH_SHOW_TTY")) and not (args.pane or args.session or os.environ.get("TMUX_PANE"))
+        where = ({"pane": "", "tty": "", "session": "test", "app": "pmosh", "client": ""} if testing
+                 else find_pane(args.pane, args.session))
+        if args.again:
+            pid, meta = args.again, load_entry(args.again)
+        else:
+            files = gather(args.pictures, workdir)
+            pics = []
+            kinds = [classify(p, n) for p, n in files]
+            media = [i for i, (k, _info) in enumerate(kinds) if k != "picture"]
+            if media and (len(files) > 1 or args.sheet):
+                raise ShowError("%s: a video or a sound goes in a show of its own (no other file, no --sheet)"
+                                % files[media[0]][1])
+            if media_opts and not media:
+                raise ShowError("--loop, --from, --mix, --poster and --poster-at are for a video or a sound")
+            if media:
+                (p, n), (kind, info) = files[0], kinds[0]
+                if kind == "video":
+                    m = prepare_video(p, n, info, workdir, args.keep, args.start, args.poster, args.poster_at)
+                else:
+                    if args.poster_at is not None:
+                        raise ShowError("%s: --poster-at is for a video; a sound's poster is a picture of it, or --poster"
+                                        % n)
+                    m = prepare_sound(p, n, info, workdir, args.keep, args.start, args.poster)
+                pics.append({"path": m["poster"], "ext": "jpg", "w": m["w"], "h": m["h"], "name": n,
+                             "video": video_record(m, args.loop, args.start, args.mix), "video_path": m["video"],
+                             "video_ext": m["ext"]})
+            elif args.sheet:
+                ready = [(prepare(p, n, workdir, args.max, False)[0], n) for p, n in files]
+                sheet = contact_sheet(ready, workdir, args.names)
+                path, ext, w, h = prepare(sheet, "sheet", workdir, max(args.max, 3000), False)
+                last = letter(len(files) - 1)
+                pics.append({"path": path, "ext": ext, "w": w, "h": h,
+                             "name": "%d pictures, A to %s" % (len(files), last) if len(files) > 1 else files[0][1]})
+            else:
+                for p, n in files:
+                    path, ext, w, h = prepare(p, n, workdir, args.max, args.keep)
+                    pics.append({"path": path, "ext": ext, "w": w, "h": h, "name": n})
+            origin = {"session": where["session"]}
+            pid, meta = write_entry(pics, args.caption, origin)
+            if args.sheet and len(files) > 1:
+                # Which letter is which file, for whoever reads the entry later.
+                meta["sheet"] = [{"label": letter(i), "name": n} for i, (_, n) in enumerate(files)]
+                tmp = os.path.join(outbox_dir(), pid, ".meta.json.part")
+                with open(tmp, "w", encoding="ascii") as f:
+                    f.write(json.dumps(meta, ensure_ascii=True, separators=(",", ":")) + "\n")
+                os.replace(tmp, os.path.join(outbox_dir(), pid, "meta.json"))
+            prune(keep_id=pid)
+
+        # An old mark for the same picture (--again) must not answer for this send.
+        if where["pane"]:
+            tmux("set-option", "-p", "-t", where["pane"], "-u", ACK_OPTION)
+        # 11/19: the line first, then the escape: in a shell the row is in the pane when the escape
+        # arrives, and the escape says whether the line will be in the pane at all (line_in_pane).
+        here = os.environ.get("TMUX_PANE")
+        line = line_in_pane(where, bool(here) and here == where["pane"])
+        print(token_line(pid, meta))
+        if args.sheet and not args.again and "sheet" in meta and not args.quiet:
+            print("  " + ", ".join("%s %s" % (s["label"], s["name"]) for s in meta["sheet"])[:400])
+        sys.stdout.flush()
+        send_reference(where["tty"], reference(pid, meta, line))
+
+        tab = where["session"]
+        version = client_version(where["client"])
+        # 11/30: a video's second line also says when the phone draws its poster alone (a build before videos).
+        is_video = bool(meta["pics"]) and isinstance(meta["pics"][0].get("video"), dict)
+        tail = poster_only_words(where["pane"], where["client"]) if is_video and where["pane"] else ""
+        tail = "; " + tail if tail else ""
+        if where["app"] != "pmosh":
+            print("%s: tab %s is not open in pmosh, so nothing shows it now; the picture is kept, and a tap on the "
+                  "pmosh-pic line opens it once the tab is open in pmosh" % (prog, tab), file=sys.stderr)
+            return 0
+        if args.no_wait or args.wait <= 0 or testing:
+            if not args.quiet:
+                print("sent to pmosh tab %s%s" % (tab, tail))
+            return 0
+        if version is not None and version < FIRST_PICTURES:
+            # No answer can come from a pmosh that old: say so now instead of waiting it out.
+            if not args.quiet:
+                print("NOT shown: this tab's pmosh is %s and pictures need %s or later. The picture is kept; "
+                      "it opens from the pmosh-pic line after the update"
+                      % (".".join(map(str, version)), ".".join(map(str, FIRST_PICTURES))))
+            return 0
+        ack = wait_ack(where["pane"], pid, args.wait)
+        if args.quiet:
+            return 0
+        if ack is not None:
+            print(answer(ack, tab, args.wait, version) + tail)
+        elif pictures_switch(where["pane"]) is False:
+            # 11/17: the phone said it in @pmosh_settings; before, the reason was a line in the app's log only.
+            print("NOT shown: Pictures from host is off on the phone (pmosh Settings > Behavior > Pictures from "
+                  "host), so pmosh tab %s fetches nothing. The picture is kept; a tap on the pmosh-pic line "
+                  "opens it" % tab + tail)
+        else:
+            print("NOT confirmed by the phone in %g s (pmosh tab %s): the phone may be asleep or away from "
+                  "the tab. The picture is kept; a tap on the pmosh-pic line opens it" % (args.wait, tab) + tail)
+        return 0
+    except ShowError as e:
+        print("%s: %s" % (prog, e), file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

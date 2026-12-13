@@ -1,0 +1,3 @@
+#!/bin/sh
+# `show` on Claude Code's Bash tool PATH while the pmosh plugin is on: the program host/pmosh-show of this plugin.
+exec python3 "$(dirname "$0")/../host/pmosh-show" "$@"

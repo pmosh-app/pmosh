@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex, or any command-line agent, on your own server, from an iPhone</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>Codex, or any command-line agent, on your own server, from an iPhone</h1>
+<p>A pmosh tab is a shell in a tmux session on your server, and you can start a command-line agent such as Codex there. This guide follows the steps of the <a href="claude-code-on-iphone.html">Claude Code guide</a> and says where they differ.</p>
+<h2>1. On the server</h2>
+<ul>
+<li>An SSH server that the phone can reach, an account on it, and tmux (<a href="tmux-in-five-minutes.html">tmux in five minutes</a>).</li>
+<li>The agent, installed for that account as its maker's documentation describes, and signed in once from a terminal there.</li>
+</ul>
+<h2>2. In the app</h2>
+<p>Set up the server as in <a href="signing-in.html">Signing in</a>: Host, Username, Port, and the password once or the key by hand. Hold <strong>+</strong> and choose the tab with a plain shell, then start the agent there, for example <code>codex</code>.</p>
+<h2>3. Know when a tab waits for you</h2>
+<p>pmosh marks the number of another tab amber in these cases:</p>
+<ul>
+<li>the program in it has printed for 2 seconds or more and then stopped for 3;</li>
+<li>it rang the terminal bell (a BEL byte on its own);</li>
+<li>it sent a desktop-notification escape: OSC 9, OSC 777 with <code>notify</code>, or OSC 99, also inside tmux's passthrough;</li>
+<li>it sent a program-status escape, OSC 7501, that left the <code>working</code> state for a state other than <code>clear</code>, after at least one second.</li>
+</ul>
+<p>So an agent that can ring the bell or send one of these escapes when it finishes gets its tab marked at once. Whether it does, and how to turn that on, is in the agent's own settings and documentation. Without any of them, the 2-second and 3-second rule still marks the tab. <a href="amber-tab-number.html">The amber tab number</a> has the details.</p>
+<h2>4. Pictures</h2>
+<p><code>show FILE</code> puts a picture, a video or a sound into the tab it runs in, from any program. Install it for your user with python3:</p>
+<pre><code>python3 -c 'import urllib.request as u; exec(u.urlopen(&quot;https://raw.githubusercontent.com/pmosh-app/pmosh/main/host/install.py&quot;).read())'
+</code></pre>
+<p><a href="https://github.com/pmosh-app/pmosh/blob/main/host/README.md">host/README.md</a> describes it.</p>
+<p>pmosh is not made by, endorsed by or partnered with OpenAI or any other maker of an agent. Codex is a product of OpenAI.</p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tmux in five minutes</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>tmux in five minutes</h1>
+<p>tmux runs terminal sessions on a server that keep running when you disconnect. pmosh shows each tmux session on your server as a tab, so this page is what you need to know of tmux to use pmosh.</p>
+<h2>Install it on the server</h2>
+<ul>
+<li>Debian or Ubuntu: <code>sudo apt install tmux</code></li>
+<li>Fedora: <code>sudo dnf install tmux</code></li>
+<li>A Mac with Homebrew: <code>brew install tmux</code></li>
+</ul>
+<p><code>tmux -V</code> prints the version you have.</p>
+<h2>A session</h2>
+<p>From a terminal on the server (or over SSH from another computer):</p>
+<pre><code>tmux new -s work
+</code></pre>
+<p>starts a session named <code>work</code> and shows it. Run anything in it. Then press <strong>Ctrl-b</strong>, let go, and press <strong>d</strong>: you are out of the session ("detached"), and everything in it keeps running.</p>
+<pre><code>tmux ls
+</code></pre>
+<p>lists the sessions on the server, and</p>
+<pre><code>tmux attach -t work
+</code></pre>
+<p>shows <code>work</code> again. Typing <code>exit</code> in its last shell ends the session; <code>tmux kill-session -t work</code> ends it from outside.</p>
+<h2>Windows in a session</h2>
+<p>Inside a session, <strong>Ctrl-b</strong> then <strong>c</strong> makes another window, <strong>Ctrl-b</strong> then <strong>n</strong> goes to the next one, and <strong>Ctrl-b</strong> then <strong>p</strong> to the one before. pmosh's tabs are sessions, so with pmosh you can keep one program to a session and swipe between tabs.</p>
+<h2>What pmosh does with it</h2>
+<ul>
+<li>The setup form's <strong>tmux session</strong> names the session of your first tab; it is <code>main</code> when you leave it empty.</li>
+<li>Hold <strong>+</strong> to open a tab that starts Claude Code, a tab with a plain shell, or a tab for every session on the server. A session you started yourself with <code>tmux new -s work</code> is one of them.</li>
+<li>A session keeps running on the server when the phone sleeps or loses its connection. When you come back to pmosh, a tab whose connection iOS dropped connects again by itself.</li>
+<li>pmosh attaches with tmux's control mode (<code>tmux -CC</code>), so the app gets each session's output and draws it itself.</li>
+</ul>
+<p>The rest of tmux (panes, copy mode, its configuration file) is in its own manual: <code>man tmux</code> on the server.</p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>
