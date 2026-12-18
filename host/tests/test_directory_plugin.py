@@ -27,7 +27,9 @@ The rules, as checked here:
 - No allowed-tools anywhere and no "!`" shell line. Each SKILL.md's front matter holds exactly name (its folder's
   name) and a one-line description.
 - No shell variable anywhere ("$" before a letter, "_", "{" or "("), no private key file's name, no .netrc or
-  credentials file, no printenv, and no password in a fenced block.
+  credentials file, no printenv, and no password in a fenced block. The file of an account's authorized SSH keys and
+  its folder are not named either (authorized_keys, .ssh): the directory's check reads a skill that names that file
+  next to a web address as a credential that can leave the machine. The guide Signing in names them.
 - README.md has 40 words or more outside code, under 500 words in all, and the sentence on text only.
 - Every relative link and picture path exists inside the folder; every picture but the icon is shown with Markdown
   image syntax and named nowhere else; the icon is named nowhere.
@@ -347,7 +349,7 @@ def test_no_credential_is_read():
     for rel, text in texts():
         for no, line in enumerate(text.split("\n"), 1):
             for p in (r"\$[A-Za-z_{(]", r"\bid_(rsa|dsa|ecdsa|ed25519)\b(?!\.pub)", r"\.netrc\b", r"\bcredentials\b",
-                      r"\bprintenv\b"):
+                      r"\bprintenv\b", r"authorized_keys", r"(^|[^A-Za-z0-9])\.ssh\b"):
                 if re.search(p, line):
                     bad.append("%s:%d: /%s/: %s" % (rel, no, p, line))
     for rel, text in prose():

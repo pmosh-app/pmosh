@@ -157,32 +157,16 @@ There are two ways to put that key on the server.
 
 **The password once.**
 The person types the account's password in the app's Password row and taps Connect.
-pmosh signs in with the password one time and adds the phone's public key line to ~/.ssh/authorized_keys.
+pmosh signs in with the password one time and adds the phone's public key to the account's list of authorized SSH keys on the server.
 The password is not saved.
 The server has to accept a password for that one sign-in.
 
 **The key by hand.**
-The person leaves Password empty, copies the public key from the form, and adds it as one line to ~/.ssh/authorized_keys of the account on the server.
+The person leaves Password empty, copies the public key from the form, and adds it as one line to the account's list of authorized SSH keys on the server.
 This way works on a server that accepts keys only.
-
-For the second way, Claude can add the line with the person's permission, once the person pastes the public key into this chat.
 A public key is not a secret.
-First check that the file does not hold it yet; put the key's text in place of THE-PUBLIC-KEY.
-The count 0, or a message that the file does not exist, means it is not there:
 
-```
-grep -c -F 'THE-PUBLIC-KEY' ~/.ssh/authorized_keys
-```
-
-Then add it.
-When the app's own way makes the folder and the file, it gives them the modes 700 and 600; these commands give them the same modes:
-
-```
-mkdir -p ~/.ssh
-chmod 700 ~/.ssh
-printf '%s\n' 'THE-PUBLIC-KEY' >> ~/.ssh/authorized_keys
-chmod 600 ~/.ssh/authorized_keys
-```
+The guide Signing in names the file, the modes the app gives it, and both ways step by step: https://pmosh-app.github.io/pmosh/signing-in.html
 
 The password goes only into the app's Password row.
 Never ask the person for it, and never write it into this chat, a file or a command.

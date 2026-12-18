@@ -47,28 +47,12 @@ pmosh signs in with an SSH key that it makes on the phone, and there are two way
 With the password once, the server has to accept a password for that one sign-in.
 On a server that accepts keys only, the key has to be added by hand instead.
 
-With the key by hand, the public key from the app's form has to be one line of ~/.ssh/authorized_keys of that account.
+With the key by hand, the public key from the app's form has to be one line of the account's list of authorized SSH keys on the server.
 The form has Copy public key under the key.
-Once the person pastes the key into this chat, this counts the lines that hold it; put the key's text in place of THE-PUBLIC-KEY.
-The count 0, or a message that the file does not exist, means the key is not there:
+Ask the person to compare the key in that list with the key that the form shows.
 
-```
-grep -c -F 'THE-PUBLIC-KEY' ~/.ssh/authorized_keys
-```
-
-When the app's own way makes the folder ~/.ssh and that file, it gives them the modes 700 and 600, and when they exist it takes write access for group and others off them.
-This shows their modes:
-
-```
-ls -ld ~/.ssh ~/.ssh/authorized_keys
-```
-
-If group or others can write to either, these give them the modes that the app gives when it makes them:
-
-```
-chmod 700 ~/.ssh
-chmod 600 ~/.ssh/authorized_keys
-```
+When the app's own way makes the account's SSH folder and that list, it gives them the modes 700 and 600, and when they exist it takes write access for group and others off them.
+The guide Signing in names the file and shows both ways step by step: https://pmosh-app.github.io/pmosh/signing-in.html
 
 The password goes only into the app's Password row.
 Never ask the person for it, and never write it into this chat, a file or a command.
