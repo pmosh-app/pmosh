@@ -1,0 +1,24 @@
+{
+  "name": "pmosh-guide",
+  "displayName": "pmosh guide",
+  "version": "1.0.0",
+  "description": "Four text-only skills for the pmosh app, which shows each tmux session on your own server as a tab on an iPhone or iPad: set up a server to run Claude Code or another agent there, fix a tab that does not connect, mark a tab whose agent waits, and write replies for a phone.",
+  "author": {
+    "name": "the pmosh authors"
+  },
+  "homepage": "https://pmosh-app.github.io/pmosh/",
+  "repository": "https://github.com/pmosh-app/pmosh",
+  "license": "MIT",
+  "keywords": [
+    "tmux",
+    "ssh",
+    "terminal",
+    "phone",
+    "mobile",
+    "iphone",
+    "ipad"
+  ],
+  "documentationUrl": "https://pmosh-app.github.io/pmosh/#guides",
+  "supportUrl": "https://github.com/pmosh-app/pmosh/issues",
+  "privacyPolicyUrl": "https://pmosh-app.github.io/pmosh/privacy.html"
+}

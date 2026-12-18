@@ -3,12 +3,17 @@
   "owner": {
     "name": "the pmosh authors"
   },
-  "description": "The pmosh plugin for Claude Code.",
+  "description": "The pmosh plugins for Claude Code.",
   "plugins": [
     {
       "name": "pmosh",
       "source": "./",
       "description": "Rings the tmux pane's bell when Claude Code ends a turn or waits for you, and can send an alert to your phone from your own server; /pmosh:show puts a picture, a video or a sound inside a reply."
+    },
+    {
+      "name": "pmosh-guide",
+      "source": "./directory-plugin",
+      "description": "Four text-only skills for the pmosh app: set up a server to run Claude Code or another agent there, fix a tab that does not connect, mark a tab whose agent waits, and write replies for a phone."
     }
   ]
 }

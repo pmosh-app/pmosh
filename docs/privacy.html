@@ -39,6 +39,8 @@
 <li>The plugin's hook prints one line of JSON for Claude Code. Once <code>pmosh-alert</code> is set up (it reads <code>~/.pmosh/alert.conf</code>), the hook also starts that program.</li>
 <li><code>pmosh-alert</code> sends, at an event and only when you have set it up, a title with your server's short host name and one line with the tmux session's name and the kind of event, to the notification service you picked (ntfy, Pushover, or a command of your own). It sends nothing of the terminal's content, and nothing to the developer. See <a href="alerts-on-the-lock-screen.html">Alerts on the lock screen</a>.</li>
 </ul>
+<h2>The plugin pmosh guide</h2>
+<p>The second plugin in this repository, <code>pmosh-guide</code> (its folder <a href="https://github.com/pmosh-app/pmosh/blob/main/directory-plugin/README.md">directory-plugin</a>), is text only: it reads, stores and sends nothing. It has no hook, no program and no server. Its four skills hold instructions for Claude Code, and a command that one of them names runs only when Claude Code runs it, under the same permission rules as any other command.</p>
 </main>
 <footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
 </body>
