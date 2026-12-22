@@ -22,7 +22,7 @@ pmosh is an app for iPhone and iPad that shows each tmux session on your own ser
 This picture is the App Store's own. It shows a made-up server and a made-up agent.
 
 - **App Store:** https://apps.apple.com/app/id6788939205 (iPhone and iPad with iOS 17 or later)
-- **Price:** two tabs are free. pmosh Pro, for more tabs, costs $3.99 a month or $29.99 a year in the US App Store, and starts with a 7-day free trial.
+- **Price:** two tabs are free. pmosh Pro, for more tabs, costs $3.99 a month or $29.99 a year in the US App Store, each starting with a 7-day free trial, or $39.99 once, with no renewal.
 - **Guides:** https://pmosh-app.github.io/pmosh/
 
 ## The other plugin

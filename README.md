@@ -13,7 +13,7 @@ This repository holds the guides, three programs for your server (two that put a
 These three pictures are the App Store's own. They show a made-up server and a made-up agent.
 
 - **App Store:** <https://apps.apple.com/app/id6788939205> (iPhone and iPad with iOS 17 or later).
-- **Price:** two tabs are free. pmosh Pro, for more tabs, costs $3.99 a month or $29.99 a year in the US App Store, and starts with a 7-day free trial.
+- **Price:** two tabs are free. pmosh Pro, for more tabs, costs $3.99 a month or $29.99 a year in the US App Store, each starting with a 7-day free trial, or $39.99 once, with no renewal.
 - **How it connects:** the app opens an SSH connection to the server you type in, and what you see and type in a tab goes over that connection. There is no pmosh service in between.
 - **What your server needs:** an SSH server you can sign in to, and tmux. The app also uses python3 on the server for its panels of Claude Code chats and models.
 
