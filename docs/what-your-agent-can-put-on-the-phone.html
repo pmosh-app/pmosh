@@ -110,14 +110,11 @@ the same as "button" and "act":</p>
 </ol>
 <pre><code>{&quot;v&quot;:1,&quot;id&quot;:&quot;ID&quot;,&quot;created&quot;:1798400000,&quot;pics&quot;:[{&quot;file&quot;:&quot;01.png&quot;,&quot;name&quot;:&quot;chart.png&quot;,&quot;w&quot;:1200,&quot;h&quot;:800,&quot;bytes&quot;:48211}],&quot;caption&quot;:&quot;Response times this week&quot;,&quot;from&quot;:{&quot;session&quot;:&quot;TAB&quot;}}
 </code></pre>
-<p>w and h are its size in pixels, bytes the file's exact size, caption the words drawn under the
-   picture (it may be left out), from the tab it is for. With several pictures give each a
-   "label": "A", "B" ...
-4. Write this row where the picture should be, in your reply or in the output of a command:</p>
+<p>w and h are its size in pixels, bytes the file's exact size, caption the words drawn under the picture (it may be left out), from the tab it is for. With several pictures give each a "label": "A", "B" ...</p>
+<p>Last, write this row where the picture should be, in your reply or in the output of a command:</p>
 <pre><code>pmosh-pic:ID Response times
 </code></pre>
-<p>One space and some words must follow the id. The row stands on a line of its own with a blank line
-   before it, at most five spaces in: not in a list, not in a code block, not as a reply's first line.</p>
+<p>One space and some words must follow the id. The row stands on a line of its own with a blank line before it, at most five spaces in: not in a list, not in a code block, not as a reply's first line.</p>
 <p>The phone fetches the folder over its own SSH connection when the row comes onto its screen, and draws
 the picture under it. <code>tmux show-options -p -t "$TMUX_PANE" -qv @pmosh_pic_place_ID</code> then prints
 "scroll TIME". Keep the folder for two weeks or so: the person may open the picture again.</p>
@@ -164,16 +161,14 @@ tmux option that says which pages this host has.</p>
 </ul>
 <pre><code>~/.pmosh/pages/.act NAME ID REV TAB INPUT
 </code></pre>
-<p>NAME is the page, ID the action's or the input's own name (formed like a page's name), REV the rev the
-  phone drew, TAB the terminal tab last in front or "-", INPUT the typed text in base64 or "-". You
-  write that program, by the rules of part 2 (executable, exit 0, one file for every page), and it
-  prints one line within 60 seconds; say may have 200 characters:</p>
+<p>NAME is the page, ID the action's or the input's own name (formed like a page's name), REV the rev the phone drew, TAB the terminal tab last in front or "-", INPUT the typed text in base64 or "-". You write that program, by the rules of part 2 (executable, exit 0, one file for every page), and it prints one line within 60 seconds; say may have 200 characters:</p>
 <pre><code>{&quot;v&quot;:1,&quot;ok&quot;:true,&quot;say&quot;:&quot;rolled back&quot;}
 </code></pre>
-<p>"ask" makes the phone ask first. The phone sends those five words and never a command, only on a
-  press. Check them, and run only what your own list names.
-- Did the person see it? <code>tmux show-options -gqv @pmosh_page_seen</code> prints "NAME REV TIME" once a page
-  has been on the screen.</p>
+<p>"ask" makes the phone ask first. The phone sends those five words and never a command, only on a press. Check them, and run only what your own list names.</p>
+<ul>
+<li>Did the person see it? <code>tmux show-options -gqv @pmosh_page_seen</code> prints "NAME REV TIME" once a page
+  has been on the screen.</li>
+</ul>
 <h2>6. Text on the phone's clipboard</h2>
 <p>A program copies with OSC 52 and pmosh puts the text on the phone's clipboard. Claude Code's /copy does
 this already. From a tool shell that is not the pane's own terminal:</p>

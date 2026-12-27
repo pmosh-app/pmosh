@@ -118,17 +118,15 @@ tmux set-option -g @pmosh_top_row '{"v":1,"seq":17984000001,"items":[{"id":"depl
 {"v":1,"id":"ID","created":1798400000,"pics":[{"file":"01.png","name":"chart.png","w":1200,"h":800,"bytes":48211}],"caption":"Response times this week","from":{"session":"TAB"}}
 ```
 
-   w and h are its size in pixels, bytes the file's exact size, caption the words drawn under the
-   picture (it may be left out), from the tab it is for. With several pictures give each a
-   "label": "A", "B" ...
-4. Write this row where the picture should be, in your reply or in the output of a command:
+w and h are its size in pixels, bytes the file's exact size, caption the words drawn under the picture (it may be left out), from the tab it is for. With several pictures give each a "label": "A", "B" ...
+
+Last, write this row where the picture should be, in your reply or in the output of a command:
 
 ```
 pmosh-pic:ID Response times
 ```
 
-   One space and some words must follow the id. The row stands on a line of its own with a blank line
-   before it, at most five spaces in: not in a list, not in a code block, not as a reply's first line.
+One space and some words must follow the id. The row stands on a line of its own with a blank line before it, at most five spaces in: not in a list, not in a code block, not as a reply's first line.
 
 The phone fetches the folder over its own SSH connection when the row comes onto its screen, and draws
 the picture under it. `tmux show-options -p -t "$TMUX_PANE" -qv @pmosh_pic_place_ID` then prints
@@ -187,17 +185,14 @@ pmosh-page:deploys Deploys
 ~/.pmosh/pages/.act NAME ID REV TAB INPUT
 ```
 
-  NAME is the page, ID the action's or the input's own name (formed like a page's name), REV the rev the
-  phone drew, TAB the terminal tab last in front or "-", INPUT the typed text in base64 or "-". You
-  write that program, by the rules of part 2 (executable, exit 0, one file for every page), and it
-  prints one line within 60 seconds; say may have 200 characters:
+NAME is the page, ID the action's or the input's own name (formed like a page's name), REV the rev the phone drew, TAB the terminal tab last in front or "-", INPUT the typed text in base64 or "-". You write that program, by the rules of part 2 (executable, exit 0, one file for every page), and it prints one line within 60 seconds; say may have 200 characters:
 
 ```
 {"v":1,"ok":true,"say":"rolled back"}
 ```
 
-  "ask" makes the phone ask first. The phone sends those five words and never a command, only on a
-  press. Check them, and run only what your own list names.
+"ask" makes the phone ask first. The phone sends those five words and never a command, only on a press. Check them, and run only what your own list names.
+
 - Did the person see it? `tmux show-options -gqv @pmosh_page_seen` prints "NAME REV TIME" once a page
   has been on the screen.
 
