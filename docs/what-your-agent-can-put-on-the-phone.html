@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What your agent can put on your phone</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>What your agent can put on your phone</h1>
+<p>The program in a pmosh tab can do more than print text. An agent on your server (Claude Code, Codex or any other) or a script of your own can put a status line with buttons at the bottom of a tab, a notice at the top of the screen, a picture inside the chat, and pages of its own with rows that run something when you press them. Everything a button or a row runs is a program on your own server; the app sends it only which button was pressed, and only when you press it.</p>
+<p>In Claude Code, the <a href="https://github.com/pmosh-app/pmosh/blob/main/README.md#the-claude-code-plugin">plugin</a> brings this guide as a skill, so you can ask for it in your own words: "put a line at the bottom of this tab while the tests run, with a button that stops them". For another agent, give it the address of this page.</p>
+<p>The rest of this page is written for the agent.</p>
+<p>You are most likely an agent running on the server. By writing tmux options and small files there, you can put these on the person's phone:</p>
+<ol>
+<li>a line at the bottom of a tab, in a colour, with an age that counts by itself</li>
+<li>up to three buttons on that line that run a program of yours when the person taps one</li>
+<li>a notice at the top of the screen, whichever tab is open</li>
+<li>a picture inside the chat</li>
+<li>a page: a tab of its own with cards, tables, and rows that run something when pressed</li>
+<li>text on the phone's clipboard</li>
+</ol>
+<p>For pmosh 1.5.65 and later. Any programming language will do. Nothing of pmosh's has to be installed.</p>
+<h2>Before you start</h2>
+<ul>
+<li>Is it pmosh? <code>tmux show-environment PMOSH_CLIENT</code> prints "PMOSH_CLIENT=pmosh/1.5.65 ..." in a session
+  that pmosh has opened. "unknown variable": pmosh has not opened this session yet; what you write
+  still shows up when it does.</li>
+<li>The tab's name: <code>tmux display -p -t "$TMUX_PANE" '#{session_name}'</code> (called TAB below).</li>
+<li>What the phone is set to, one line of JSON: <code>tmux show-options -t "=TAB:" -qv @pmosh_settings</code>
+  ("pmosh" is the version, "device" the model, "settings" the switches of the app by their names).
+  Nothing printed: pmosh has not opened this tab.</li>
+<li>Everything you put into a tmux option below is JSON in plain ASCII on ONE line: any other character
+  as \uXXXX, and a dollar sign as \u0024 (tmux changes a bare one). Most JSON writers do the first by
+  themselves. In a shell's single quotes an apostrophe is \u0027.</li>
+<li>Times are whole seconds since 1970.</li>
+<li>It is the person's screen. Ask once before you put something there that stays, take down what is
+  over, and leave other programs' notices and pages alone.</li>
+</ul>
+<h2>1. A line at the bottom of a tab</h2>
+<pre><code>tmux set-option -t &quot;=TAB:&quot; @pmosh_tab_line '{&quot;v&quot;:1,&quot;text&quot;:&quot;tests running {age}&quot;,&quot;tone&quot;:&quot;wait&quot;,&quot;since&quot;:1798400000,&quot;mark&quot;:false}'
+tmux set-option -t &quot;=TAB:&quot; -u @pmosh_tab_line        # takes it off
+</code></pre>
+<ul>
+<li>text: 60 characters at most, and {age} takes up to 9. An iPhone held upright shows about 47 (with one
+  short button about 39, with two about 30, with three about 21); the rest is cut with "...". Signs
+  work too: \u25cf is a full circle, \u25cb an empty one, \u2713 a check, \u2717 a cross.</li>
+<li>{age}: the time since "since", counted on the phone in minutes, then hours, then days, in Roman
+  numerals: "XII m" is twelve minutes. You never write the line again for the time to move.</li>
+<li>tone: "ok" blue, "wait" amber, "no" red, "none" grey.</li>
+<li>mark: true turns the tab's number amber, so the person sees which tab wants them; a tap on the tab
+  count goes there. Use it only when you really need them.</li>
+<li>The line stays until you take it off or the session ends. So let the job that ends take it down or
+  change it, not the next session of yours.</li>
+<li>400 bytes at most. It reaches the phone within about a second.</li>
+</ul>
+<h2>2. Buttons on that line</h2>
+<p>One button is "button" (the word on it) and "act" (your name for what it does):</p>
+<pre><code>{&quot;v&quot;:1,&quot;text&quot;:&quot;build failed&quot;,&quot;tone&quot;:&quot;no&quot;,&quot;button&quot;:&quot;retry&quot;,&quot;act&quot;:&quot;retry-build&quot;}
+</code></pre>
+<p>For two or three add "buttons", pairs of [word, act] drawn from left to right. The last pair must be
+the same as "button" and "act":</p>
+<pre><code>{&quot;v&quot;:1,&quot;text&quot;:&quot;build failed&quot;,&quot;tone&quot;:&quot;no&quot;,&quot;buttons&quot;:[[&quot;show log&quot;,&quot;log&quot;],[&quot;retry&quot;,&quot;retry-build&quot;]],&quot;button&quot;:&quot;retry&quot;,&quot;act&quot;:&quot;retry-build&quot;}
+</code></pre>
+<ul>
+<li>word: 1 to 12 ASCII characters. act: a-z, 0-9 and "-", 24 at most, a letter or digit first.</li>
+<li>A tap runs <code>~/.pmosh/tab-act TAB ACT SINCE</code> on this host (SINCE is the line's "since", or "-").
+  You write that program. It must be executable, exit 0, and print this one line within 75 seconds:</li>
+</ul>
+<pre><code>{&quot;v&quot;:1,&quot;ok&quot;:true,&quot;say&quot;:&quot;build started&quot;}
+</code></pre>
+<ul>
+<li>say: 60 ASCII characters at most. The person sees it in the line's place for 3 seconds or more, also
+  when your program changes or removes the line; in red when "ok" is false. With no such line, or
+  another exit code, the person sees that there was no answer.</li>
+<li>It runs in the home folder, over the phone's own SSH connection, so it has no $TMUX and a short PATH:
+  name every program by its full path, tmux too (<code>command -v tmux</code> in the tab prints it). With no -L or
+  -S it reaches the person's usual tmux server.</li>
+<li>Start anything long detached, with its output closed: <code>nohup CMD &gt;/dev/null 2&gt;&amp;1 &amp;</code></li>
+<li>The phone never sends a command, only those three words, and only when the person taps. Check them
+  in your program. One tab-act serves every tab: if the file is there already, add to it.</li>
+<li>For buttons the tab's name must be of letters, digits, "_" and "-" (the names pmosh gives are).</li>
+</ul>
+<h2>3. A notice at the top of the screen</h2>
+<p>One tmux option for the whole host holds every notice:</p>
+<pre><code>tmux set-option -g @pmosh_top_row '{&quot;v&quot;:1,&quot;seq&quot;:17984000001,&quot;items&quot;:[{&quot;id&quot;:&quot;deploy&quot;,&quot;tag&quot;:&quot;site&quot;,&quot;text&quot;:&quot;Deploy finished&quot;,&quot;lvl&quot;:0,&quot;at&quot;:1798400000,&quot;until&quot;:1798400900}]}'
+</code></pre>
+<ul>
+<li>seq: must grow with every change. Tenths of a second since 1970 work.</li>
+<li>items: 24 at most. The phone shows one at a time and goes through them; one that is new or changed
+  comes up at once. Each needs an "id" and a "text"; the rest may be left out.</li>
+<li>id: a later notice with the same id takes its place. text: 400 characters at most. tag: a short
+  label before it, 16 at most. color: the tag's, as "#30d158".</li>
+<li>lvl: 0 a notice, 1 wants the person (amber), 2 something broke (red). at: when you posted it.</li>
+<li>until: when the phone takes it down by itself; 0 or left out = it stays until you take it off.</li>
+<li>You replace the whole list each time, so read it first (<code>tmux show-options -gqv @pmosh_top_row</code>),
+  keep the notices that are not yours and drop those whose "until" has passed. "items":[] clears it.</li>
+<li>Did it arrive? After 2 or 3 seconds <code>tmux show-options -gqv @pmosh_top_row_ack</code> prints your seq and
+  one word: "SEQ shown TIME", "SEQ held TIME" (pmosh is not in front; it shows when it is) or
+  "SEQ off TIME" (the person switched the row off). Nothing, or an older seq: no phone is connected.</li>
+</ul>
+<h2>4. A picture inside the chat</h2>
+<ol>
+<li>Pick an id of 6 to 32 characters, a-z and 0-9, and make the folder ~/.pmosh/outbox/ID/</li>
+<li>Put the picture there as 01.png or 01.jpg (more of them: 02.png ...). 24 pictures and 24 MB at most;
+   about 2400 pixels on the long side is plenty.</li>
+<li>Write ~/.pmosh/outbox/ID/meta.json, one line, last:</li>
+</ol>
+<pre><code>{&quot;v&quot;:1,&quot;id&quot;:&quot;ID&quot;,&quot;created&quot;:1798400000,&quot;pics&quot;:[{&quot;file&quot;:&quot;01.png&quot;,&quot;name&quot;:&quot;chart.png&quot;,&quot;w&quot;:1200,&quot;h&quot;:800,&quot;bytes&quot;:48211}],&quot;caption&quot;:&quot;Response times this week&quot;,&quot;from&quot;:{&quot;session&quot;:&quot;TAB&quot;}}
+</code></pre>
+<p>w and h are its size in pixels, bytes the file's exact size, caption the words drawn under the
+   picture (it may be left out), from the tab it is for. With several pictures give each a
+   "label": "A", "B" ...
+4. Write this row where the picture should be, in your reply or in the output of a command:</p>
+<pre><code>pmosh-pic:ID Response times
+</code></pre>
+<p>One space and some words must follow the id. The row stands on a line of its own with a blank line
+   before it, at most five spaces in: not in a list, not in a code block, not as a reply's first line.</p>
+<p>The phone fetches the folder over its own SSH connection when the row comes onto its screen, and draws
+the picture under it. <code>tmux show-options -p -t "$TMUX_PANE" -qv @pmosh_pic_place_ID</code> then prints
+"scroll TIME". Keep the folder for two weeks or so: the person may open the picture again.</p>
+<h2>5. A page</h2>
+<p>A page is a tab of its own that you write and the phone draws. Two parts: the page's file, and one
+tmux option that says which pages this host has.</p>
+<pre><code>~/.pmosh/pages/NAME.json        (NAME: a-z, 0-9 and &quot;-&quot;, 40 at most, a letter or digit first)
+</code></pre>
+<pre><code>{&quot;v&quot;:2,&quot;title&quot;:&quot;Deploys&quot;,&quot;subtitle&quot;:&quot;two services&quot;,&quot;updated&quot;:1798400000,
+ &quot;cards&quot;:[{&quot;title&quot;:&quot;api&quot;,&quot;pill&quot;:&quot;live&quot;,&quot;tone&quot;:&quot;ok&quot;,&quot;since&quot;:1798390000,
+   &quot;blocks&quot;:[{&quot;row&quot;:&quot;Version&quot;,&quot;value&quot;:&quot;2.4.1&quot;},
+             {&quot;row&quot;:&quot;Certificate&quot;,&quot;until&quot;:1799000000},
+             {&quot;text&quot;:&quot;No errors in the last hour.&quot;,&quot;label&quot;:&quot;Health&quot;,&quot;tone&quot;:&quot;ok&quot;},
+             {&quot;mono&quot;:[&quot;12:01 started&quot;,&quot;12:02 healthy&quot;],&quot;label&quot;:&quot;Log&quot;},
+             {&quot;table&quot;:[[&quot;&quot;,&quot;p50&quot;,&quot;p99&quot;],[&quot;api&quot;,&quot;21 ms&quot;,&quot;140 ms&quot;]],&quot;label&quot;:&quot;Times&quot;},
+             {&quot;picture&quot;:&quot;ID&quot;,&quot;label&quot;:&quot;Traffic&quot;},
+             {&quot;note&quot;:&quot;Times are UTC.&quot;},
+             {&quot;action&quot;:&quot;rollback&quot;,&quot;label&quot;:&quot;Roll back to 2.4.0&quot;,&quot;glyph&quot;:&quot;bolt&quot;,&quot;tone&quot;:&quot;no&quot;,&quot;ask&quot;:&quot;Roll api back to 2.4.0?&quot;},
+             {&quot;input&quot;:&quot;note&quot;,&quot;label&quot;:&quot;Add a note&quot;,&quot;placeholder&quot;:&quot;what happened&quot;,&quot;button&quot;:&quot;Save&quot;}]}]}
+</code></pre>
+<pre><code>tmux set-option -g @pmosh_pages '{&quot;v&quot;:1,&quot;seq&quot;:17984000001,&quot;pages&quot;:[{&quot;name&quot;:&quot;deploys&quot;,&quot;title&quot;:&quot;Deploys&quot;,&quot;rev&quot;:17984000001,&quot;updated&quot;:1798400000}]}'
+</code></pre>
+<ul>
+<li>The file may be on several lines and in UTF-8; the tmux option may not. Raise "rev" whenever the file
+  changes and "seq" whenever the option does (tenths of a second since 1970 work for both). An open
+  page then changes by itself.</li>
+<li>Keep the pages that are not yours in the option (24 at most). A page goes away when it leaves it.</li>
+<li>The person opens it from the list that comes up when + is held, or by tapping this row, which you
+  write in your reply or a command prints, on a line of its own like a picture's:</li>
+</ul>
+<pre><code>pmosh-page:deploys Deploys
+</code></pre>
+<ul>
+<li>A page needs its cards; every other key may be left out, and the phone skips what it does not know.</li>
+<li>A block is known by its first key: row, text, quote (a list of lines), mono (a list of lines), note,
+  action, input, picture (an id from part 4), table (first row = the header; 6 columns, 40 rows).</li>
+<li>tone, on a page, a card or a block: the four of part 1. pill: a short word in the tone's colour.</li>
+<li>since and until, on a card, a row or a text: drawn as "4 h 12 min" and "6 days left", and the phone
+  counts them on.</li>
+<li>glyph, on a page, a card or an action: check clock x minus bell bolt doc chart flag gear heart star
+  shield person cart dollar calendar globe terminal speech list pin house car key.</li>
+<li>262,144 bytes a page, 40 cards, 40 blocks a card, 2,000 characters a string, 60 in the title.</li>
+<li>A press on an action, or on an input's button, runs this on the host:</li>
+</ul>
+<pre><code>~/.pmosh/pages/.act NAME ID REV TAB INPUT
+</code></pre>
+<p>NAME is the page, ID the action's or the input's own name (formed like a page's name), REV the rev the
+  phone drew, TAB the terminal tab last in front or "-", INPUT the typed text in base64 or "-". You
+  write that program, by the rules of part 2 (executable, exit 0, one file for every page), and it
+  prints one line within 60 seconds; say may have 200 characters:</p>
+<pre><code>{&quot;v&quot;:1,&quot;ok&quot;:true,&quot;say&quot;:&quot;rolled back&quot;}
+</code></pre>
+<p>"ask" makes the phone ask first. The phone sends those five words and never a command, only on a
+  press. Check them, and run only what your own list names.
+- Did the person see it? <code>tmux show-options -gqv @pmosh_page_seen</code> prints "NAME REV TIME" once a page
+  has been on the screen.</p>
+<h2>6. Text on the phone's clipboard</h2>
+<p>A program copies with OSC 52 and pmosh puts the text on the phone's clipboard. Claude Code's /copy does
+this already. From a tool shell that is not the pane's own terminal:</p>
+<pre><code>printf '\033]52;c;%s\033\\' &quot;$(printf '%s' 'TEXT' | base64 | tr -d '\n')&quot; &gt; &quot;$(tmux display -p -t &quot;$TMUX_PANE&quot; '#{pane_tty}')&quot;
+</code></pre>
+<ul>
+<li>UTF-8 text up to 1 MiB. Sent while pmosh is not on screen, it lands when the person comes back.</li>
+<li>pmosh never answers a read, so nothing on the phone's clipboard can be seen from here.</li>
+<li>When you hand the person a link, a command or a code they will paste, copy it in the same turn.</li>
+</ul>
+<h2>What comes from the phone</h2>
+<ul>
+<li>Photos and videos from the camera and photos keys arrive in ~/.pmosh/inbox, and pmosh types their
+  paths into the tab.</li>
+<li>A program that rings the terminal bell turns its tab's number amber while the person is elsewhere.</li>
+</ul>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>
