@@ -10,7 +10,7 @@
 <header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
 <main>
 <h1>pmosh</h1>
-<p>pmosh is an app for iPhone and iPad that shows each tmux session on your own server as a tab. It connects to the server with plain SSH and attaches to each session with tmux's control mode, so the terminal on the phone is the session that runs on the server. When the program in another tab has printed for 2 seconds or more and then stops for 3, or rings the terminal bell, that tab's number turns amber, and a tap on the tab count goes to it. It needs an SSH server and tmux on your server, and there is no pmosh service in between.</p>
+<p>pmosh is an app for iPhone and iPad that shows each tmux session on your own server as a tab. It connects to the server with plain SSH and attaches to each session with tmux's control mode, so the terminal on the phone is the session that runs on the server. When the program in another tab has printed for 2 seconds or more and then stops for 3, or rings the terminal bell, that tab's number turns amber, and a tap on the tab count goes to it. It needs an SSH server on your server, and it puts tmux there with one tap when that is missing; there is no pmosh service in between.</p>
 <p>This repository holds the guides, three programs for your server (two that put a picture, a video or a sound into a tab, and <code>pmosh-alert</code>, which sends an alert to your phone through a notification service you pick when an agent needs you and nobody is at the terminal), and a plugin for Claude Code that rings the terminal bell when Claude Code ends a turn or is about to ask you something.</p>
 <p>
 <img src="store-01-waiting.png" width="240" alt="The App Store picture &quot;See which agent is waiting&quot;: a row of tab numbers, two of them amber.">
@@ -23,7 +23,7 @@
 <li><strong>App Store:</strong> <a href="https://apps.apple.com/app/id6788939205">https://apps.apple.com/app/id6788939205</a> (iPhone and iPad with iOS 17 or later).</li>
 <li><strong>Price:</strong> two tabs are free. pmosh Pro, for more tabs, costs $3.99 a month or $29.99 a year in the US App Store, each starting with a 7-day free trial, or $39.99 once, with no renewal.</li>
 <li><strong>How it connects:</strong> the app opens an SSH connection to the server you type in, and what you see and type in a tab goes over that connection. There is no pmosh service in between.</li>
-<li><strong>What your server needs:</strong> an SSH server you can sign in to, and tmux. The app also uses python3 on the server for its panels of Claude Code chats and models.</li>
+<li><strong>What your server needs:</strong> an SSH server you can sign in to. pmosh uses tmux there, and puts it there with one tap when it is missing, on Linux and on a Mac. The app also uses python3 on the server for its panels of Claude Code chats and models.</li>
 </ul>
 <h2>The Claude Code plugin</h2>
 <p>In a Claude Code session, version 2.1.275 or later:</p>

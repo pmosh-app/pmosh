@@ -4,6 +4,8 @@ tmux runs terminal sessions on a server that keep running when you disconnect. p
 
 ## Install it on the server
 
+At the first connect to a server without tmux, pmosh puts it there with one tap (one file, `~/.pmosh/bin/tmux`, no root). To install it yourself:
+
 - Debian or Ubuntu: `sudo apt install tmux`
 - Fedora: `sudo dnf install tmux`
 - A Mac with Homebrew: `brew install tmux`
@@ -38,7 +40,7 @@ Inside a session, **Ctrl-b** then **c** makes another window, **Ctrl-b** then **
 
 ## What pmosh does with it
 
-- The setup form's **tmux session** names the session of your first tab; it is `main` when you leave it empty.
+- **tmux session**, under **More** in the setup form, names the session of your first tab; it is `main` when you leave it empty.
 - Hold **+** to open a tab that starts Claude Code, a tab with a plain shell, or a tab for every session on the server. A session you started yourself with `tmux new -s work` is one of them.
 - A session keeps running on the server when the phone sleeps or loses its connection. When you come back to pmosh, a tab whose connection iOS dropped connects again by itself.
 - pmosh attaches with tmux's control mode (`tmux -CC`), so the app gets each session's output and draws it itself.

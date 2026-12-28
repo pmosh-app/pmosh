@@ -5,7 +5,7 @@ This guide is for using Claude Code that runs on a server of yours (a Linux mach
 ## 1. On the server
 
 - An SSH server that the phone can reach, and an account on it that you can sign in to.
-- tmux. On Debian or Ubuntu: `sudo apt install tmux`. On Fedora: `sudo dnf install tmux`. On a Mac with Homebrew: `brew install tmux`.
+- tmux. When it is missing, the app puts it there with one tap, on Linux and on a Mac (one file, `~/.pmosh/bin/tmux`, no root). To install it yourself: `sudo apt install tmux` on Debian or Ubuntu, `sudo dnf install tmux` on Fedora, `brew install tmux` on a Mac with Homebrew.
 - Claude Code, installed for that account as Anthropic's documentation describes, and signed in once from a terminal there.
 - python3. The app uses it for its panel of Claude Code chats and its panel of models; it runs its own small programs with it each time and installs nothing.
 
@@ -14,8 +14,8 @@ If tmux is new to you, [tmux in five minutes](tmux-in-five-minutes.md) has what 
 ## 2. In the app
 
 1. Install pmosh from the App Store: <https://apps.apple.com/app/id6788939205>
-2. In the setup form, type the server's address in **Host**, your account in **Username**, and the **Port** when it is not 22. **tmux session** names the first tab's session; it is `main` when you leave it empty.
-3. Type the account's password in **Password** once, or add the key that the form shows to `~/.ssh/authorized_keys` yourself. [Signing in](signing-in.md) says what each way does.
+2. In the setup form, type the server's address in **Host** and your account in **Username**; the row **Where do I find these?** says where they stand. The row **More** holds the **Port**, for a server that does not use 22, and **tmux session**, the name of the first tab's session; it is `main` when you leave it empty.
+3. Type the account's password in **Password** once, or add the key that stands under **More** to `~/.ssh/authorized_keys` yourself. [Signing in](signing-in.md) says what each way does.
 4. Tap **Connect**. The first tab is that tmux session.
 
 ## 3. A tab that runs Claude Code

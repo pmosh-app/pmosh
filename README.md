@@ -1,6 +1,6 @@
 # pmosh
 
-pmosh is an app for iPhone and iPad that shows each tmux session on your own server as a tab. It connects to the server with plain SSH and attaches to each session with tmux's control mode, so the terminal on the phone is the session that runs on the server. When the program in another tab has printed for 2 seconds or more and then stops for 3, or rings the terminal bell, that tab's number turns amber, and a tap on the tab count goes to it. It needs an SSH server and tmux on your server, and there is no pmosh service in between.
+pmosh is an app for iPhone and iPad that shows each tmux session on your own server as a tab. It connects to the server with plain SSH and attaches to each session with tmux's control mode, so the terminal on the phone is the session that runs on the server. When the program in another tab has printed for 2 seconds or more and then stops for 3, or rings the terminal bell, that tab's number turns amber, and a tap on the tab count goes to it. It needs an SSH server on your server, and it puts tmux there with one tap when that is missing; there is no pmosh service in between.
 
 This repository holds the guides, three programs for your server (two that put a picture, a video or a sound into a tab, and `pmosh-alert`, which sends an alert to your phone through a notification service you pick when an agent needs you and nobody is at the terminal), and a plugin for Claude Code that rings the terminal bell when Claude Code ends a turn or is about to ask you something.
 
@@ -15,7 +15,7 @@ These three pictures are the App Store's own. They show a made-up server and a m
 - **App Store:** <https://apps.apple.com/app/id6788939205> (iPhone and iPad with iOS 17 or later).
 - **Price:** two tabs are free. pmosh Pro, for more tabs, costs $3.99 a month or $29.99 a year in the US App Store, each starting with a 7-day free trial, or $39.99 once, with no renewal.
 - **How it connects:** the app opens an SSH connection to the server you type in, and what you see and type in a tab goes over that connection. There is no pmosh service in between.
-- **What your server needs:** an SSH server you can sign in to, and tmux. The app also uses python3 on the server for its panels of Claude Code chats and models.
+- **What your server needs:** an SSH server you can sign in to. pmosh uses tmux there, and puts it there with one tap when it is missing, on Linux and on a Mac. The app also uses python3 on the server for its panels of Claude Code chats and models.
 
 ## The Claude Code plugin
 

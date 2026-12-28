@@ -33,7 +33,7 @@ On a Mac, the SSH server is the setting Remote Login, in System Settings, under 
 
 ## 3. Host, Username and Port match the server
 
-In the app's setup form, Host is the server's address, Username the account on it, and Port the SSH port when it is not 22.
+In the app's setup form, Host is the server's address, Username the account on it, and Port, under More, the SSH port when it is not 22.
 This prints the account's name, to compare with Username:
 
 ```
@@ -48,7 +48,7 @@ With the password once, the server has to accept a password for that one sign-in
 On a server that accepts keys only, the key has to be added by hand instead.
 
 With the key by hand, the public key from the app's form has to be one line of the account's list of authorized SSH keys on the server.
-The form has Copy public key under the key.
+The form shows the key under More, with Copy public key under it.
 Ask the person to compare the key in that list with the key that the form shows.
 
 When the app's own way makes the account's SSH folder and that list, it gives them the modes 700 and 600, and when they exist it takes write access for group and others off them.
@@ -72,6 +72,7 @@ The guides say no more about what the app shows then.
 ## 7. tmux is installed
 
 pmosh needs tmux on the server.
+When it finds none at the first connect, it says so on the screen, and one tap puts tmux there, on Linux and on a Mac.
 This prints its version, or a message that the command is not found:
 
 ```
@@ -82,7 +83,7 @@ The setup skill of this plugin has the commands that install it, and so does the
 
 ## 8. The tab shows another session than the one expected
 
-The setup form's tmux session row names the session of the first tab, and it is main when the row is empty.
+The tmux session row, under More in the setup form, names the session of the first tab, and it is main when the row is empty.
 This lists the sessions on the server:
 
 ```
@@ -103,5 +104,6 @@ A bell that rang in a tab while the person was away marks that tab when they com
 The person can send a problem report from the app, in Settings › Report a problem.
 It leaves the phone only when they tap Send.
 It carries what they wrote, the app's version and build, the device model, the iOS version, the kind of connection with its round-trip time and number of reconnects when the app has them, and the kind of network the device is on.
-If they leave the option on, it also carries the last 24,000 characters of pmosh's own log: its lines on connects, sizes and timings, some of which name the server's address and a tab's session.
+If they leave Include pmosh's log on, it also carries the last 24,000 characters of pmosh's own log: lines on connects, sizes and timings, some of which name the server's address, the user name and file paths there, and a tab's session.
+Some of those lines repeat words from the server, such as the line a program puts on a tab.
 The privacy page says the rest: https://pmosh-app.github.io/pmosh/privacy.html

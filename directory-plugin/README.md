@@ -15,7 +15,7 @@ A command that a skill names runs only when Claude runs it, under the same permi
 
 ## pmosh
 
-pmosh is an app for iPhone and iPad that shows each tmux session on your own server as a tab. It connects to the server with plain SSH and attaches to each session with tmux's control mode, so the terminal on the phone is the session that runs on the server. When the program in another tab has printed for 2 seconds or more and then stops for 3, or rings the terminal bell, that tab's number turns amber, and a tap on the tab count goes to it. It needs an SSH server and tmux on your server, and there is no pmosh service in between.
+pmosh is an app for iPhone and iPad that shows each tmux session on your own server as a tab. It connects to the server with plain SSH and attaches to each session with tmux's control mode, so the terminal on the phone is the session that runs on the server. When the program in another tab has printed for 2 seconds or more and then stops for 3, or rings the terminal bell, that tab's number turns amber, and a tap on the tab count goes to it. It needs an SSH server on your server, and it puts tmux there with one tap when that is missing; there is no pmosh service in between.
 
 ![The App Store picture "See which agent is waiting": a row of tab numbers, two of them amber.](store-01-waiting.png)
 

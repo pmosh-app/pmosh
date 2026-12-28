@@ -43,7 +43,8 @@ This prints its version:
 tmux -V
 ```
 
-If the command is not found, install tmux with the command for the system.
+If the command is not found, the app can put tmux there itself: at the first connect to a server without tmux it says so, and one tap puts one file there, ~/.pmosh/bin/tmux, without root, on Linux and on a Mac.
+The person can also install tmux now, with the command for the system.
 
 Debian or Ubuntu:
 
@@ -99,7 +100,7 @@ The person turns it on in System Settings, under General, then Sharing.
 
 ## 4. What to type in the app
 
-The app's setup form has the rows Host, Username, Port, tmux session and Password.
+The app's setup form has the rows Host, Username and Password, and a row More that opens with Port, tmux session and the phone's public key.
 
 **Username** is the account on the server.
 This prints it:
@@ -124,10 +125,10 @@ ipconfig getifaddr en0
 Pick the address on the network that the phone uses, for example the same Wi-Fi.
 The pmosh guides do not describe reaching a server from another network, so do not promise a way to do it.
 
-**Port** is the SSH server's port.
-The person types it only when it is not 22.
+**Port**, under More, is the SSH server's port.
+The person changes it only when it is not 22.
 
-**tmux session** names the session of the first tab.
+**tmux session**, under More, names the session of the first tab.
 When it is left empty, the session is main.
 
 ## 5. A named tmux session
@@ -152,7 +153,7 @@ The guide tmux in five minutes has what a pmosh user needs to know of tmux: http
 ## 6. Signing in, two ways
 
 pmosh makes an SSH key on the phone and signs in with it.
-The setup form shows the public key, with Copy public key and Share public key under it.
+The setup form shows the public key under More, with Copy public key and Share public key under it.
 There are two ways to put that key on the server.
 
 **The password once.**
@@ -162,7 +163,7 @@ The password is not saved.
 The server has to accept a password for that one sign-in.
 
 **The key by hand.**
-The person leaves Password empty, copies the public key from the form, and adds it as one line to the account's list of authorized SSH keys on the server.
+The person leaves Password empty, opens More in the form, copies the public key, and adds it as one line to the account's list of authorized SSH keys on the server.
 This way works on a server that accepts keys only.
 A public key is not a secret.
 
@@ -218,7 +219,7 @@ brew install python
 ## 8. On the phone
 
 1. Install pmosh from the App Store: https://apps.apple.com/app/id6788939205 (iPhone and iPad with iOS 17 or later).
-2. In the setup form, type Host, Username, the Port when it is not 22, and the tmux session.
+2. In the setup form, type Host and Username. Under More: the Port when it is not 22, and the tmux session.
 3. Type the password once in Password, or leave Password empty when the key was added by hand.
 4. Tap Connect. The first tab is that tmux session.
 
