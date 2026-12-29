@@ -104,6 +104,7 @@ A bell that rang in a tab while the person was away marks that tab when they com
 The person can send a problem report from the app, in Settings › Report a problem.
 It leaves the phone only when they tap Send.
 It carries what they wrote, the app's version and build, the device model, the iOS version, the kind of connection with its round-trip time and number of reconnects when the app has them, and the kind of network the device is on.
-If they leave Include pmosh's log on, it also carries the last 24,000 characters of pmosh's own log: lines on connects, sizes and timings, some of which name the server's address, the user name and file paths there, and a tab's session.
-Some of those lines repeat words from the server, such as the line a program puts on a tab.
+If they leave Include pmosh's log on, it also carries lines from the last 24,000 characters of pmosh's own log.
+From version 1.5.67 on these are only pmosh's own lines on connects, sizes and timings: they name the server's address, the user name there and the tabs' sessions, and no other word of the server or the screen is in them.
+A version before 1.5.67 sends that part of the log whole: some of its lines can also name file paths on the server, and some can repeat words from it, such as the line a program puts on a tab.
 The privacy page says the rest: https://pmosh-app.github.io/pmosh/privacy.html
