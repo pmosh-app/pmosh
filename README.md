@@ -70,6 +70,15 @@ What each one does, how to try it and how to remove it: [host/README.md](host/RE
 - [Alerts on the lock screen, sent from your own server](docs/alerts-on-the-lock-screen.md)
 - [Privacy: what the app sends, and to whom](docs/privacy.md)
 - [pmosh and the other ways to reach a coding agent from an iPhone](docs/compared.md)
+- [A Termius alternative for iOS: sessions as tabs, one tap to close](docs/termius-alternative-ios.md)
+- [Termius vs Moshi, and a third: pmosh](docs/termius-vs-moshi.md)
+- [tmux on an iPhone: one terminal screen, or one tab per session](docs/termius-ios-tmux.md)
+- [Termux on iPhone: there is no Termux, and what to use instead](docs/termux-iphone.md)
+- [SSH into a Mac from an iPhone: turn on Remote Login, find the address, and reach it away from home](docs/ssh-into-mac-from-iphone.md)
+- [Claude Code from phone to computer: reach the agent on your own machine](docs/claude-code-from-phone-to-computer.md)
+- [Claude Code on an iPad with a keyboard](docs/claude-code-ipad.md)
+- [Keep Claude Code running after you close the terminal: tmux in five commands, then the phone](docs/keep-claude-code-running-after-closing-the-terminal.md)
+- [tmux scroll: how to scroll back with a mouse, a keyboard, and on a phone](docs/tmux-scroll.md)
 
 ## Licence
 

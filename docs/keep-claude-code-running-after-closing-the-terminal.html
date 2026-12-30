@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keep Claude Code running after you close the terminal: tmux in five commands, then the phone</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>Keep Claude Code running after you close the terminal: tmux in five commands, then the phone</h1>
+<p>A terminal closing kills the program in it, and Claude Code dies with it. tmux keeps the program running on the server after the terminal is gone, so you can close the window, lose the connection, or put the phone away, and come back to the same session. Five tmux commands do it. Then a phone reaches the session with pmosh.</p>
+<p>This works on any Linux machine or Mac you can SSH into. The work stays on that computer, and the phone shows it.</p>
+<h2>The five commands</h2>
+<p>On the server, in a terminal:</p>
+<pre><code>tmux new -s work
+</code></pre>
+<p>starts a session named <code>work</code> and shows it. This is where you run Claude Code.</p>
+<pre><code>claude
+</code></pre>
+<p>starts Claude Code inside the session.</p>
+<p>Press Ctrl-b, let go, then press d. You are out of the session, "detached", and everything in it keeps running. You can close the terminal now. Claude Code is still there.</p>
+<pre><code>tmux ls
+</code></pre>
+<p>lists the sessions on the server, with <code>work</code> among them.</p>
+<pre><code>tmux attach -t work
+</code></pre>
+<p>shows <code>work</code> again, exactly as you left it. The conversation is still running, or still waiting for an answer.</p>
+<p>That is all of it. The session lives on the server, and your terminal only shows it.</p>
+<h2>When tmux is missing</h2>
+<p>If <code>tmux</code> is not found, install it. On Debian or Ubuntu, <code>sudo apt install tmux</code>; on Fedora, <code>sudo dnf install tmux</code>; on a Mac with Homebrew, <code>brew install tmux</code>. <code>tmux -V</code> prints the version you have.</p>
+<h2>Then the phone</h2>
+<p>With the session running on the server, pmosh puts it on your phone as a tab. pmosh is an SSH app for iPhone and iPad where each tmux session is a tab, attached with tmux's control mode, so the terminal on the phone is the same session running on the computer.</p>
+<ol>
+<li>Install <a href="https://apps.apple.com/app/id6788939205">pmosh from the App Store</a>.</li>
+<li>In the setup form, type the server's address in Host and your account in Username. The row More holds the Port and tmux session: type <code>work</code> there to open the session you just made.</li>
+<li>Type the account's password once, or add the key under More to <code>~/.ssh/authorized_keys</code>. pmosh makes an ed25519 key pair on the phone and keeps its private key in the iOS Keychain.</li>
+<li>Tap Connect. The first tab is that tmux session, with Claude Code still running in it.</li>
+</ol>
+<p>Hold + to open a tab that starts Claude Code, a tab with a plain shell, or a tab for every session on the server. Swipe from tab to tab to move between them. When the phone sleeps or loses its connection, the session keeps running on the server, and a tab whose connection iOS dropped connects again by itself.</p>
+<h2>Knowing it is waiting for you</h2>
+<p>When Claude Code in a tab has printed for 2 seconds or more and then stops for 3, or rings the terminal bell, that tab's number turns amber, and a tap on the tab count goes to the next amber tab. With the optional plugin, the bell also rings at the end of a turn and when a permission prompt comes up, so the mark comes when Claude Code actually needs you. In a Claude Code session:</p>
+<pre><code>/plugin install pmosh --marketplace pmosh-app/pmosh
+</code></pre>
+<p>pmosh needs a server with SSH and tmux, and is $3.99 a month, $29.99 a year, or $39.99 once. You can close the terminal whenever you like and open the same session on the phone.</p>
+<p>More: <a href="tmux-in-five-minutes.html">tmux in five minutes</a> · <a href="claude-code-from-phone-to-computer.html">Claude Code from phone to computer: reach the agent on your own machine</a></p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>

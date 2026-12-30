@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tmux scroll: how to scroll back with a mouse, a keyboard, and on a phone</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>tmux scroll: how to scroll back with a mouse, a keyboard, and on a phone</h1>
+<p>tmux keeps the lines that scrolled off the top of a pane in its history, and you read them in copy mode. With a mouse, turn the mouse option on and the wheel scrolls that history. With a keyboard, press Ctrl-b then [ to enter copy mode and page through it. On a phone, pmosh puts scrollback paging keys above the keyboard and lets you scroll the session with your finger.</p>
+<h2>How much history there is</h2>
+<p>tmux holds the output of a pane in its history, and the <code>history-limit</code> option sets how many lines, for new windows. When the history is full, the oldest lines are dropped. So scrolling back only reaches as far as that limit, and a session that has been running a long time may not hold the very first lines.</p>
+<h2>With a mouse</h2>
+<p>The mouse option is off by default. Turn it on in <code>~/.tmux.conf</code>:</p>
+<pre><code>set -g mouse on
+</code></pre>
+<p>Then reload the file, or start a new session. With the mouse on, the default bindings use the wheel to scroll. Scrolling up in a pane that is not in copy mode enters copy mode and scrolls the history; scrolling down moves back toward the bottom. Inside copy mode the wheel scrolls five lines at a time. The same bindings let you select and resize panes and copy text with the mouse.</p>
+<p>This works in a terminal on the server and over SSH from a computer. On a phone it depends on the SSH app: some turn a swipe into turns of the wheel, and others do not.</p>
+<h2>With a keyboard</h2>
+<p>Press Ctrl-b, let go, then press [ to enter copy mode. The keys then scroll the history. tmux starts with emacs-style keys, or vi-style ones when your EDITOR or VISUAL says vi; <code>set -g mode-keys vi</code> picks the vi ones. Both are listed in <code>man tmux</code>. The moves that matter:</p>
+<ul>
+<li>Page Up and Page Down scroll one page. In the vi table, C-b and C-f do the same.</li>
+<li>Up and Down, or j and k in the vi table, move a line at a time.</li>
+<li>g scrolls to the top of the history and G to the bottom, in the vi table.</li>
+<li>In the vi table, C-u and C-d move half a page.</li>
+<li>q leaves copy mode and returns to the bottom.</li>
+</ul>
+<p>While you are in copy mode the pane is not taking your typing, so you can read and copy without sending keys to the program running in it.</p>
+<h2>On a phone with pmosh</h2>
+<p>pmosh attaches to each tmux session over SSH with tmux's control mode, so the app draws the session itself and you scroll it with your finger. Two rows of on-screen keys sit above the keyboard, and one of them is scrollback paging, so the same page-up and page-down moves are a tap away. A tab you scrolled up goes back to the bottom when you type in it, paste, drop a picture, choose a photo with the camera or photos key, or press a key that sends something, so you see what you put in.</p>
+<p>In a session pmosh makes, Claude Code uses its classic renderer, so the conversation lands in tmux's history and scrolls under your finger. That is the scrollback these keys and gestures move through.</p>
+<p><a href="https://apps.apple.com/app/id6788939205">pmosh</a> needs a server with SSH and tmux, and is $3.99 a month, $29.99 a year, or $39.99 once. On a computer, the mouse and keyboard routes above are the same tmux the phone shows; the phone only changes how you move through the history.</p>
+<p>More: <a href="tmux-in-five-minutes.html">tmux in five minutes</a> · <a href="termius-ios-tmux.html">tmux on an iPhone: one terminal screen, or one tab per session</a></p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code from phone to computer: reach the agent on your own machine</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>Claude Code from phone to computer: reach the agent on your own machine</h1>
+<p>You reach the Claude Code that runs on your own Mac or Linux computer from your phone with pmosh, an SSH app that shows every tmux session on that computer as a tab. The phone needs only the app. The computer needs an SSH server, tmux, and Claude Code installed for the account you sign in with.</p>
+<p>This is not a hosted Claude Code. The agent runs on the machine you already own, and the phone shows it over SSH. pmosh opens connections only to servers you configure, and there is no service in between.</p>
+<h2>On the computer</h2>
+<ul>
+<li>An SSH server the phone can reach, and an account on it you can sign in to. On a Mac that is Remote Login, in System Settings under General, then Sharing. <a href="ssh-into-mac-from-iphone.html">SSH into a Mac from an iPhone</a> has the steps, and how to reach it away from home.</li>
+<li>tmux. When it is missing, the app puts it there with one tap, on Linux and on a Mac, as one file under your home folder, with no root. To install it yourself: <code>sudo apt install tmux</code> on Debian or Ubuntu, <code>sudo dnf install tmux</code> on Fedora, <code>brew install tmux</code> on a Mac with Homebrew.</li>
+<li>Claude Code, installed for that account as Anthropic's documentation describes, and signed in once from a terminal there.</li>
+<li>python3. The app uses it for its panel of Claude Code chats and its panel of models; it runs its own small programs with it each time and installs nothing.</li>
+</ul>
+<p>If tmux is new to you, the short version: <code>tmux new -s work</code> starts a session named work, Ctrl-b then d detaches it and leaves everything running, and <code>tmux attach -t work</code> shows it again.</p>
+<h2>In the app</h2>
+<ol>
+<li>Install <a href="https://apps.apple.com/app/id6788939205">pmosh from the App Store</a>.</li>
+<li>In the setup form, type the computer's address in Host and your account in Username. The row More holds the Port, for a computer that does not use 22, and tmux session, the name of the first tab's session; it is main when you leave it empty.</li>
+<li>Type the account's password in Password once, or add the key that stands under More to <code>~/.ssh/authorized_keys</code> yourself. pmosh makes an ed25519 key pair on the phone and keeps its private key in the iOS Keychain; the password is used once to add the device's key and is never saved.</li>
+<li>Tap Connect. The first tab is that tmux session.</li>
+</ol>
+<h2>A tab that runs Claude Code</h2>
+<p>Hold + and choose the tab that starts Claude Code. In a session pmosh makes, Claude Code uses its classic renderer, so the conversation lands in tmux's history and scrolls under your finger.</p>
+<ul>
+<li>Swipe in from the left edge for the Claude Code chats on the server, and tap one to resume it in a tab.</li>
+<li>Swipe in from the right edge for the models your server's Claude Code offers, and tap one to switch that tab to it.</li>
+<li>Swipe from tab to tab to move between sessions.</li>
+<li>The camera and photos keys send a photo to the server, into <code>~/.pmosh/inbox</code>, and type its path at the prompt, so Claude Code can open it.</li>
+</ul>
+<h2>Knowing when a tab waits for you</h2>
+<p>When Claude Code in another tab has printed for 2 seconds or more and then stops for 3, that tab's number turns amber, and a tap on the tab count goes to the next amber tab. With the optional plugin, the bell also rings at the end of a turn and when a permission prompt comes up, so the mark comes when Claude Code actually needs you. In a Claude Code session:</p>
+<pre><code>/plugin install pmosh --marketplace pmosh-app/pmosh
+</code></pre>
+<p>A session keeps running on the computer when the phone sleeps or loses its connection. When you come back to pmosh, a tab whose connection iOS dropped connects again by itself.</p>
+<p>pmosh is $3.99 a month, $29.99 a year, or $39.99 once. It is not made by, endorsed by or partnered with Anthropic; Claude Code is a product of Anthropic. If you would rather not run a computer for it, a hosted product is the better pick.</p>
+<p>More: <a href="claude-code-on-iphone.html">Claude Code on your own server, from an iPhone</a> · <a href="keep-claude-code-running-after-closing-the-terminal.html">Keep Claude Code running after you close the terminal: tmux in five commands, then the phone</a></p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>

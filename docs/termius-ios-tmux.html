@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tmux on an iPhone: one terminal screen, or one tab per session</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>tmux on an iPhone: one terminal screen, or one tab per session</h1>
+<p>tmux on an iPhone works two ways. In the first you open one SSH terminal and run tmux inside it, moving between sessions with key presses. In the second, pmosh, every tmux session on your server is a tab, and you swipe between them. The second way needs a server with SSH and tmux; the app puts tmux there with one tap when it is missing.</p>
+<h2>What tmux does first</h2>
+<p>tmux runs terminal sessions on a server that keep running when you disconnect. From a terminal on the server:</p>
+<pre><code>tmux new -s work
+</code></pre>
+<p>starts a session named <code>work</code> and shows it. Run anything in it. Then press Ctrl-b, let go, and press d: you are out of the session, and everything in it keeps running.</p>
+<pre><code>tmux ls
+</code></pre>
+<p>lists the sessions on the server, and</p>
+<pre><code>tmux attach -t work
+</code></pre>
+<p>shows <code>work</code> again. Inside a session, Ctrl-b then c makes another window, Ctrl-b then n goes to the next one, and Ctrl-b then p to the one before.</p>
+<h2>One terminal screen</h2>
+<p>This is how tmux is usually reached from a phone. An SSH app connects to the server, you run <code>tmux attach</code>, and the whole session fills the one screen. To get to another session you press Ctrl-b then s, which lists the sessions and lets you choose. To open another window inside the session you press Ctrl-b then c.</p>
+<p>This works with any SSH app. Termius's own guide for AI agents on mobile says to run the agent inside tmux, because the session keeps running on the server side, independent of the SSH connection, and after reconnecting you run <code>tmux attach</code> to restore the terminal state. The cost is that every move between sessions is a key press inside one screen, and the phone's keyboard has to stand in for Ctrl-b.</p>
+<h2>One tab per session</h2>
+<p>pmosh attaches to each tmux session over SSH with tmux's control mode, <code>tmux -CC</code>, so the app gets each session's output and draws it itself. Each session is a tab. You swipe from tab to tab; the next tab slides in under your finger, and swiping past the last tab wraps around to the first. Hold + to open a tab that starts Claude Code, a tab with a plain shell, or a tab for every session on the server. A session you started yourself with <code>tmux new -s work</code> is one of them.</p>
+<p>The difference is where the sessions live. In the one-screen way, sessions are something you navigate to inside a program. In pmosh they are the tabs themselves, each with its own number, and a session that keeps running on the server is the tab you come back to. When the phone sleeps or loses its connection, the session keeps running, and a tab whose connection iOS dropped connects again by itself.</p>
+<p>A tab that waits for you marks itself. When the program in another tab has printed for 2 seconds or more and then stops for 3, or rings the terminal bell, that tab's number turns amber, and a tap on the tab count goes to the next amber tab. With the optional pmosh plugin for Claude Code, the bell rings at the end of a turn and at a permission prompt, so the mark comes when Claude Code actually needs you.</p>
+<h2>Which to pick</h2>
+<p>Use one screen if you only ever have one session, or if you like the SSH app you have. Use the tab-per-session way if you keep several sessions running and want each one a tap away, with a mark when one waits for you.</p>
+<p>To set pmosh up: install <a href="https://apps.apple.com/app/id6788939205">pmosh from the App Store</a>, type the server's address in Host and your account in Username, type the password once or add the key under More to <code>~/.ssh/authorized_keys</code>, and tap Connect. The first tab is the tmux session named in the form; it is <code>main</code> when you leave that empty. pmosh is $3.99 a month, $29.99 a year, or $39.99 once.</p>
+<p>More: <a href="tmux-in-five-minutes.html">tmux in five minutes</a> · <a href="tmux-scroll.html">tmux scroll: how to scroll back with a mouse, a keyboard, and on a phone</a></p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>

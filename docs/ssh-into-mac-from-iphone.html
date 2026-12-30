@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSH into a Mac from an iPhone: turn on Remote Login, find the address, and reach it away from home</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a href="index.html">pmosh</a> <a href="index.html#guides">Guides</a> <a href="https://apps.apple.com/app/id6788939205">App Store</a> <a href="https://github.com/pmosh-app/pmosh">GitHub</a></header>
+<main>
+<h1>SSH into a Mac from an iPhone: turn on Remote Login, find the address, and reach it away from home</h1>
+<p>To SSH into a Mac from an iPhone, turn on Remote Login on the Mac, find its address, and connect with an SSH client. At home the address is the Mac's local one; away from home you reach it through a VPN such as the Tailscale app, or through a port you forward on your router. pmosh is the iPhone client that turns each tmux session on the Mac into a tab.</p>
+<h2>Turn on Remote Login on the Mac</h2>
+<p>Remote Login is the Mac's SSH server. Apple's guide says:</p>
+<ol>
+<li>On your Mac, choose Apple menu &gt; System Settings, click General in the sidebar, then click Sharing. You may need to scroll down.</li>
+<li>Click the info button next to Remote Login, then turn on Remote Login.</li>
+<li>Under "Allow access for," choose All users, or Only these users and pick the accounts that may log in remotely.</li>
+</ol>
+<p>Apple's page says turning on Remote Login lets you "access your Mac from another computer using SSH (Secure Shell Protocol) or SFTP." Below the "Remote Login: On" indicator the panel shows the ssh command to use, which is the address and account to type on the phone.</p>
+<p>The basic command on a computer is <code>ssh username@hostname</code>, where the hostname can be an IP address or a domain name. On the phone you type the same two things into the app's fields instead of one command.</p>
+<h2>Find the address</h2>
+<p>On the Mac, open System Settings, click Wi-Fi, then Details next to the network you are on, then TCP/IP. On a home network it usually starts with 192.168 or 10. In Terminal, <code>ipconfig getifaddr en0</code> prints it on most Macs. This address works while the phone is on the same network.</p>
+<h2>Away from home</h2>
+<p>A local address does not reach the Mac from across the internet. Two ways to fix that:</p>
+<ul>
+<li><strong>A VPN.</strong> The Tailscale app puts the Mac and the phone on one private network over WireGuard, with no port opened on your router. You install it on both and sign in, and it gives the Mac a private address that works from anywhere. For most people this is the simpler of the two.</li>
+<li><strong>Port forwarding on the router.</strong> Forward an external port to the Mac's port 22, and connect to your public address. This works without a VPN but exposes the port to the internet, so use a key and not only a password.</li>
+</ul>
+<h2>Connect from the iPhone with pmosh</h2>
+<p>pmosh needs a server with SSH and tmux. macOS does not come with tmux. The app puts it there with one tap, as one file under your home folder, with no root. To install it yourself: <code>brew install tmux</code> on a Mac with Homebrew.</p>
+<ol>
+<li>Install <a href="https://apps.apple.com/app/id6788939205">pmosh from the App Store</a>.</li>
+<li>In the setup form, type the Mac's address in Host and your account in Username. The row More holds the Port, for an SSH server that does not use 22.</li>
+<li>Type the account's password once, or add the key under More to <code>~/.ssh/authorized_keys</code> on the Mac. pmosh makes an ed25519 key pair on the phone and keeps its private key in the iOS Keychain; the password is used once to add the device's key and is never saved.</li>
+<li>Tap Connect. The first tab is that tmux session.</li>
+</ol>
+<p>Each tmux session on the Mac is then a tab. You swipe from tab to tab, and a session keeps running on the Mac when the phone sleeps or loses its connection; a tab whose connection iOS dropped connects again by itself. When the program in another tab has printed for 2 seconds or more and then stops for 3, or rings the terminal bell, that tab's number turns amber.</p>
+<p>pmosh is $3.99 a month, $29.99 a year, or $39.99 once. A plain SSH client also reaches the Mac; pmosh is what makes the Mac's sessions into tabs you can tell apart at a glance.</p>
+<p>More: <a href="signing-in.html">Signing in: the password once, then the key</a> · <a href="claude-code-from-phone-to-computer.html">Claude Code from phone to computer: reach the agent on your own machine</a></p>
+</main>
+<footer>pmosh is not made by, endorsed by or partnered with Anthropic or OpenAI. <a href="https://github.com/pmosh-app/pmosh">The repository</a> holds these pages, the programs for your server and the Claude Code plugin, under the MIT licence.</footer>
+</body>
+</html>
