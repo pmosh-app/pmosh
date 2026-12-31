@@ -223,8 +223,8 @@ brew install python
 3. Type the password once in Password, or leave Password empty when the key was added by hand.
 4. Tap Connect. The first tab is that tmux session.
 
-Two tabs are free.
-pmosh Pro gives more tabs.
+The first connection is free. After it pmosh asks for pmosh Pro, which starts with 7 free days.
+Whoever first downloaded pmosh before version 1.5.68 keeps two free tabs.
 
 ## What pmosh does not have
 

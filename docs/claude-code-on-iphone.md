@@ -24,7 +24,7 @@ Hold **+** and choose the tab that starts Claude Code. In a session that pmosh m
 
 - Swipe in from the left edge for the Claude Code chats on the server, and tap one to resume it in a tab.
 - Swipe in from the right edge for the models your server's Claude Code offers, and tap one to switch that tab to it.
-- Swipe from tab to tab. Two tabs are free; pmosh Pro gives more.
+- Swipe from tab to tab. The first connection is free; then pmosh Pro, which starts with 7 free days.
 - The camera and photos keys send a photo to the server, into `~/.pmosh/inbox`, and type its path at the prompt, so Claude Code can open it.
 
 ## 4. Know when a tab waits for you
