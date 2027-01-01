@@ -72,6 +72,7 @@ What each one does, how to try it and how to remove it: [host/README.md](host/RE
 - [pmosh and the other ways to reach a coding agent from an iPhone](docs/compared.md)
 - [A Termius alternative for iOS: sessions as tabs, one tap to close](docs/termius-alternative-ios.md)
 - [Termius vs Moshi, and a third: pmosh](docs/termius-vs-moshi.md)
+- [SSH client for iOS, free: what Termius, Moshi, Blink Shell and pmosh give you without paying](docs/ssh-client-ios-free.md)
 - [tmux on an iPhone: one terminal screen, or one tab per session](docs/termius-ios-tmux.md)
 - [Termux on iPhone: there is no Termux, and what to use instead](docs/termux-iphone.md)
 - [SSH into a Mac from an iPhone: turn on Remote Login, find the address, and reach it away from home](docs/ssh-into-mac-from-iphone.md)
