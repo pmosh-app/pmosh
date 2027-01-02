@@ -37,6 +37,16 @@ The rules, as checked here:
 - The icon, if there is one, is a square PNG of 512 to 2048 pixels a side, under 2 MB, with no alpha channel.
   Files other than pictures are under 256 KiB each and 500 KiB together.
 - Each SKILL.md's first line after its title says what it is for and that it runs nothing by itself.
+- The plugin explains and does nothing else. Every line inside a fenced block is one of SHOWS, the commands that only
+  print something. No text holds a command or a request that installs a package, starts a service, changes access
+  rights or writes a settings file (CHANGES), the verb "install" outside ALLOWED_INSTALL, a line that begins by
+  telling Claude to run, open, fetch or install something, or "Claude runs", "Claude opens" and the like without "no"
+  or "nothing" after it. No text names another plugin.
+- A skill with a fenced block or a web address says in the lines under its title that Claude runs no command for it,
+  installs nothing, changes no file or setting, sends nothing and opens no web address; that the person types the
+  commands; and that the web addresses are pages for the person to read.
+- Every web address is https and on a host of HOSTS. A page of the site that a skill names holds, in its source in
+  docs/ (README.md for the front page), no install command of a plugin and no download-and-run text.
 - The repository's marketplace lists the folder under its manifest's name.
 """
 import json
@@ -79,6 +89,29 @@ DOWNLOAD_AND_RUN = [
     r"\biex\b[^\n]*\b(irm|iwr|invoke-webrequest|invoke-restmethod)\b",
     r"/plugin\s+(install|marketplace)\b", r"\bclaude\s+plugin\s+(install|marketplace)\b",
 ]
+SHOWS = {"uname -s", "cat /etc/os-release", "tmux -V", "ss -tln", "whoami", "ip -brief address",
+         "ipconfig getifaddr en0", "tmux ls", "python3 --version"}
+CHANGES = [
+    r"\bsudo\b", r"\bsystemctl\b", r"\blaunchctl\b", r"\bservice\s+\S+\s+(start|restart|enable)\b",
+    r"\b(apt|apt-get|dnf|yum|zypper|apk|snap|port|brew|pip3?|npm|pnpm|yarn|cargo|gem|go|conda)\s+(-\S+\s+)*"
+    r"(install|add|get|upgrade|update)\b",
+    r"\bpacman\s+-S", r"\bgit\s+clone\b", r"\b(chmod|chown|mkdir|ssh-copy-id|ssh-keygen|crontab)\b", r">>",
+    r"\btmux\s+new\b", r"\bsettings\.json\b", r"\bsettings\s+file\b",
+]
+ALLOWED_INSTALL = ("a new install", "each install", "the app was installed again")
+ORDERS = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?(Run|Install|Fetch|Open|Download|Execute|Clone|Add|Enable|Start|Set|"
+                    r"Change|Write|Edit|Create|Delete|Remove|Send)\b")
+CLAUDE_DOES = re.compile(r"\bClaude\s+(runs|opens|fetches|downloads|installs|changes|adds|sends|types|executes)\b"
+                         r"(?!\s+(no|nothing)\b)")
+OTHER_PLUGIN = [r"\b(other|second|another)\s+plugin\b", r"#the-claude-code-plugin", r"\bpmosh-alert\b", r"/pmosh:",
+                r"\bplugin,?\s+`?pmosh`?[,.\s]"]
+HOSTS = {"pmosh-app.github.io", "github.com", "apps.apple.com", "support.apple.com", "ubuntu.com", "docs.python.org",
+         "code.claude.com"}
+NOTHING = ("Claude runs no command for it, installs nothing, changes no file or setting, sends nothing and opens no web "
+           "address.")
+TYPES = "Each command below only prints something, and the person types it in a terminal "
+READS = "Each web address below is a page for the person to read."
+ADDRESS = re.compile(r"https?://[^\s)\]\"'<>`]+")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 INLINE = re.compile(r"(`+)(.+?)\1")
 LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -368,6 +401,7 @@ def test_readme_words_and_its_sentence():
     assert len(words) >= 40, len(words)
     assert len(every) < 500, len(every)
     assert "This plugin is text only: it has no hook, no program and no server, and it sends nothing." in text
+    assert "Its skills explain and do nothing else." in text
 
 
 def test_every_link_and_picture_exists_and_pictures_are_shown_only_as_pictures():
@@ -443,6 +477,84 @@ def test_each_skill_says_what_it_is_for_and_that_it_runs_nothing(rel):
     assert lines and lines[0].startswith("# "), (rel, "no title after the front matter")
     first = lines[1] if len(lines) > 1 else ""
     assert first.startswith("This skill is for ") and "runs nothing by itself" in first, (rel, first)
+
+
+def test_every_command_only_shows_something():
+    bad = []
+    for rel, text in prose():
+        for no, line in split_fences(text)[1]:
+            if line.strip() and line.strip() not in SHOWS:
+                bad.append("%s:%d: %s" % (rel, no, line))
+    assert not bad, bad
+
+
+def test_nothing_is_installed_changed_or_ordered():
+    bad = []
+    for rel, text in texts():
+        for no, line in enumerate(text.split("\n"), 1):
+            for p in CHANGES:
+                if re.search(p, line, re.I):
+                    bad.append("%s:%d: /%s/: %s" % (rel, no, p, line))
+            rest = line.lower()
+            for phrase in ALLOWED_INSTALL:
+                rest = rest.replace(phrase, " ")
+            if re.search(r"\b(re)?install(ed|ing)?\b", rest):
+                bad.append("%s:%d: install: %s" % (rel, no, line))
+            if CLAUDE_DOES.search(line):
+                bad.append("%s:%d: Claude does something: %s" % (rel, no, line))
+    for rel, text in prose():
+        for no, line in split_fences(text)[0]:
+            if ORDERS.search(line):
+                bad.append("%s:%d: a line that gives an order: %s" % (rel, no, line))
+    assert not bad, bad
+
+
+def test_no_other_plugin_is_named():
+    bad = []
+    for rel, text in texts():
+        for no, line in enumerate(text.split("\n"), 1):
+            for p in OTHER_PLUGIN:
+                if re.search(p, line, re.I):
+                    bad.append("%s:%d: /%s/: %s" % (rel, no, p, line))
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("rel", skill_files())
+def test_each_skill_says_that_claude_does_nothing_for_it(rel):
+    text = data(rel).decode("utf-8")
+    _, end = front_matter(text)
+    top = [line for line in text.split("\n")[end + 1:] if line.strip()][1:6]
+    commands, addresses = bool(split_fences(text)[1]), bool(ADDRESS.search(text))
+    if commands or addresses:
+        assert NOTHING in top, (rel, top)
+    if commands:
+        assert any(line.startswith(TYPES) for line in top), (rel, top)
+    if addresses:
+        assert READS in top, (rel, top)
+
+
+def test_addresses_are_https_on_known_hosts_and_lead_to_no_install_command():
+    bad = []
+    for rel, text in texts():
+        for m in ADDRESS.finditer(text):
+            address = m.group(0).rstrip(".,;:")
+            host = address.split("/")[2] if address.count("/") >= 2 else ""
+            if not address.startswith("https://") or host not in HOSTS:
+                bad.append("%s: %s is not https on a known host" % (rel, address))
+            if host == "github.com" and not re.match(r"^https://github\.com/pmosh-app/pmosh(/issues)?$", address):
+                bad.append("%s: %s is not this repository or its issues" % (rel, address))
+            if rel in skill_files() and address.startswith(SITE):
+                page = re.split(r"[#?]", address[len(SITE):])[0]
+                source = os.path.join(DOCS, page[:-len(".html")] + ".md") if page.endswith(".html") else None
+                if page in ("", "index.html"):
+                    source = os.path.join(ROOT, "README.md")
+                with open(source, encoding="utf-8") as f:
+                    lines = f.read().split("\n")
+                for no, line in enumerate(lines, 1):
+                    for p in DOWNLOAD_AND_RUN:
+                        if re.search(p, line, re.I):
+                            bad.append("%s: %s, whose source's line %d reads: %s" % (rel, address, no, line))
+    assert not bad, bad
 
 
 def test_manifest_and_marketplace_entry():

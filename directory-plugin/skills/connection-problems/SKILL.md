@@ -6,7 +6,9 @@ description: Go through the reasons a tab of the pmosh app on an iPhone or iPad 
 # When a pmosh tab does not connect
 
 This skill is for finding why a tab of the pmosh app does not connect to its server or loses its connection, and it runs nothing by itself.
-Claude runs each command below on the server only with the person's permission, in the usual way, or the person types it there.
+Claude runs no command for it, installs nothing, changes no file or setting, sends nothing and opens no web address.
+Each command below only prints something, and the person types it in a terminal on the server.
+Each web address below is a page for the person to read.
 
 pmosh connects from the phone to the server with plain SSH and attaches to each tmux session with tmux's control mode.
 There is no pmosh service in between, so the cause is on the phone, on the server, or between the two.
@@ -18,7 +20,8 @@ Stop at the first one that explains the problem, and say which one it was.
 
 pmosh needs an SSH server that the phone can reach.
 Ask whether the phone is on a network from which the server's address can be reached, for example the same Wi-Fi as the server.
-The pmosh guides do not describe reaching a server from another network, so do not promise a way to do it.
+An address of a home network works only while the phone is on that network.
+This skill does not describe reaching the server from another network, so do not promise a way to do it.
 
 ## 2. An SSH server runs on the port the app uses
 
@@ -42,17 +45,16 @@ whoami
 
 ## 4. The sign-in
 
-pmosh signs in with an SSH key that it makes on the phone, and there are two ways to put that key on the server.
+pmosh signs in with an SSH key that it makes on the phone, and there are two ways to give the server that key.
 
 With the password once, the server has to accept a password for that one sign-in.
-On a server that accepts keys only, the key has to be added by hand instead.
+A server that accepts keys only needs the other way, the key by hand.
 
-With the key by hand, the public key from the app's form has to be one line of the account's list of authorized SSH keys on the server.
+With the key by hand, the public key from the app's form is one line of the account's list of authorized SSH keys on the server.
 The form shows the key under More, with Copy public key under it.
 Ask the person to compare the key in that list with the key that the form shows.
 
-When the app's own way makes the account's SSH folder and that list, it gives them the modes 700 and 600, and when they exist it takes write access for group and others off them.
-The guide Signing in names the file and shows both ways step by step: https://pmosh-app.github.io/pmosh/signing-in.html
+The guide Signing in names the file and says what each way does on the server: https://pmosh-app.github.io/pmosh/signing-in.html
 
 The password goes only into the app's Password row.
 Never ask the person for it, and never write it into this chat, a file or a command.
@@ -69,17 +71,17 @@ pmosh keeps the fingerprints of the server keys it has connected to, so it detec
 If the app reports a changed server key, ask whether the server was set up again or had its SSH keys made again.
 The guides say no more about what the app shows then.
 
-## 7. tmux is installed
+## 7. tmux is on the server
 
 pmosh needs tmux on the server.
-When it finds none at the first connect, it says so on the screen, and one tap puts tmux there, on Linux and on a Mac.
+When it finds none at the first connect, it says so on the screen.
 This prints its version, or a message that the command is not found:
 
 ```
 tmux -V
 ```
 
-The setup skill of this plugin has the commands that install it, and so does the guide tmux in five minutes: https://pmosh-app.github.io/pmosh/tmux-in-five-minutes.html
+The guide tmux in five minutes describes what the app offers when tmux is missing, and how a person gets tmux by hand: https://pmosh-app.github.io/pmosh/tmux-in-five-minutes.html
 
 ## 8. The tab shows another session than the one expected
 
@@ -101,10 +103,6 @@ A bell that rang in a tab while the person was away marks that tab when they com
 
 ## 10. None of these
 
-The person can send a problem report from the app, in Settings › Report a problem.
-It leaves the phone only when they tap Send.
-It carries what they wrote, the app's version and build, the device model, the iOS version, the kind of connection with its round-trip time and number of reconnects when the app has them, and the kind of network the device is on.
-If they leave Include pmosh's log on, it also carries lines from the last 24,000 characters of pmosh's own log.
-From version 1.5.67 on these are only pmosh's own lines on connects, sizes and timings: they name the server's address, the user name there and the tabs' sessions, and no other word of the server or the screen is in them.
-A version before 1.5.67 sends that part of the log whole: some of its lines can also name file paths on the server, and some can repeat words from it, such as the line a program puts on a tab.
-The privacy page says the rest: https://pmosh-app.github.io/pmosh/privacy.html
+The app has a form for a problem report, in Settings › Report a problem.
+A report leaves the phone only when the person taps Send.
+The privacy page says what it carries: https://pmosh-app.github.io/pmosh/privacy.html

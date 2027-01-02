@@ -41,4 +41,4 @@ pmosh Pro is bought through the App Store, so Apple handles the payment. Handing
 
 ## The plugin pmosh guide
 
-The second plugin in this repository, `pmosh-guide` (its folder [directory-plugin](../directory-plugin/README.md)), is text only: it reads, stores and sends nothing. It has no hook, no program and no server. Its four skills hold instructions for Claude Code, and a command that one of them names runs only when Claude Code runs it, under the same permission rules as any other command.
+The second plugin in this repository, `pmosh-guide` (its folder [directory-plugin](../directory-plugin/README.md)), is text only: it reads, stores and sends nothing. It has no hook, no program and no server. Its four skills explain: for them Claude runs no command, installs nothing, changes no file or setting and opens no web address. The commands that two of them show only print something, such as a version number, and you type them yourself.

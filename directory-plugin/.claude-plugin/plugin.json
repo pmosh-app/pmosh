@@ -1,8 +1,8 @@
 {
   "name": "pmosh-guide",
   "displayName": "pmosh guide",
-  "version": "1.1.2",
-  "description": "Four text-only skills for the pmosh app, which shows each tmux session on your own server as a tab on an iPhone or iPad: set up a server to run Claude Code or another agent there, fix a tab that does not connect, mark a tab whose agent waits, and write replies for a phone.",
+  "version": "1.2.0",
+  "description": "Four text-only skills that explain the pmosh app, which shows each tmux session on your own server as a tab on an iPhone or iPad: what a server needs for Claude Code or another agent, why a tab does not connect, how a waiting agent's tab is marked, and how to write replies for a phone.",
   "author": {
     "name": "the pmosh authors"
   },
